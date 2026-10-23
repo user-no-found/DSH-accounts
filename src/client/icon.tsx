@@ -3,5 +3,5 @@ import icon from '../../icon.svg'
 export function CodexIcon({ size = 20 }: { size?: number }) {
   return <img src={icon} width={size} height={size} alt="" aria-hidden="true" className="cx-codex-icon" />
 }
-/** Match the neighboring panel icon instead of the host's smaller default glyph. */
-export function SidebarCodexIcon() { return <CodexIcon size={20} /> }
+/** Follow the native sidebar's expanded and collapsed icon sizes. */
+export function SidebarCodexIcon({ size = 16 }: { size?: number }) { return <CodexIcon size={size} /> }

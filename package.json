@@ -1,6 +1,6 @@
 {
   "name": "@fndsh/dsh-codex",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "FnDSH 原生 Codex 登录、多账号管理与模型接入",
   "type": "module",
   "engines": { "node": ">=24.18.0 <25", "dsh": "0.2.1-rc.2" },
