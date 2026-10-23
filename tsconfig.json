@@ -1,0 +1,5 @@
+{
+  "extends": "@fndsh/build-config/tsconfig.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "lib", "jsx": "react-jsx" },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

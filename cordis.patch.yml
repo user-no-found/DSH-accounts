@@ -1,0 +1,12 @@
+- insert:
+    - id: fndsh-codex
+      name: '@fndsh/dsh-codex'
+      config:
+        provider: codex
+        rpcTimeoutSeconds: 45
+        loginTimeoutSeconds: 900
+        maxAccounts: 20
+        modelCacheSeconds: 300
+        streamIdleTimeoutSeconds: 180
+        fallbackContextWindow: 262144
+        fallbackMaxOutputTokens: 32768
