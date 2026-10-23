@@ -7,7 +7,15 @@ export interface CodexModel {
   efforts: string[]
   defaultEffort: string | null
   isDefault: boolean
+  serviceTiers?: { id: string; name: string; description: string }[]
+  defaultServiceTier?: string | null
 }
+export interface ModelSettings {
+  reasoningEffort: string
+  serviceTier: string
+  reasoningSummary: 'auto' | 'concise' | 'detailed' | 'none'
+}
+export interface ModelPreference extends ModelSettings { accountId: string; model: string }
 export interface LoginView {
   loginId: string
   method: 'device' | 'browser'
@@ -31,4 +39,5 @@ export interface Snapshot {
   activeAccountId: string | null
   provider: string
   codexVersion: string
+  settings: ModelPreference[]
 }

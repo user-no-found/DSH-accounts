@@ -31,6 +31,7 @@ export async function accountApi(manager: AccountManager, request: Request): Pro
         case 'login': await manager.login(id, body.method); break
         case 'cancel': await manager.cancel(id); break
         case 'refresh': await manager.refresh(id, request.signal); break
+        case 'settings': await manager.configureModel(id, body.model, body.settings); break
         case 'logout': await manager.logout(id); break
         case 'remove': await manager.remove(id); break
         default: return response({ error: '账号操作无效' }, 400)

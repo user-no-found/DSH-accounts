@@ -95,3 +95,57 @@ test('function calls reach FnDSH as native tool-call blocks and malformed/trunca
   const failure = await Array.fromAsync(adapter.stream(options))
   assert.equal(failure.at(-1).reason.kind, 'error')
 })
+
+test('every advertised effort including none and future levels reaches the wire; unsupported choices fail', async t => {
+  const entry = { ...model, efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], defaultEffort: 'medium' }
+  const account = { ...capture('reasoning'), models: [entry], settings: [] }
+  const adapter = new CodexAdapter(config, { capture: async () => account })
+  let sent
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const headers = new Headers(init.headers)
+    sent = JSON.parse(headers.get('content-encoding') === 'zstd' ? zstdDecompressSync(init.body).toString() : init.body)
+    return fixtureResponse()
+  })
+  const info = await adapter.resolveModel('codex', entry.id)
+  assert.deepEqual(info.reasoning.efforts.map(value => String(value.id)), ['off', ...entry.efforts.slice(1)])
+  assert.equal(info.reasoning.defaultEffort, 'medium')
+  const options = { provider: 'codex', model: entry.id, messages: [{ role: 'user', content: [{ type: 'text', text: 'fixture' }] }] }
+  for (const effort of entry.efforts) {
+    const chunks = await Array.fromAsync(adapter.stream({ ...options, reasoningEffort: effort === 'none' ? 'off' : effort }))
+    assert.equal(chunks.at(-1).reason.kind, 'stop')
+    assert.equal(sent.reasoning.effort, effort)
+    assert.equal(sent.service_tier, 'default')
+    if (effort === 'none') assert.equal(sent.reasoning.summary, undefined)
+  }
+  await Array.fromAsync(adapter.stream(options)); assert.equal(sent.reasoning.effort, 'medium')
+  const prepared = await adapter.prepareCall('codex', entry.id)
+  assert.throws(() => prepared.stream({ ...options, reasoningEffort: 'invented' }), /不支持/)
+  assert.throws(() => prepared.stream({ ...options, model: 'different' }), /不一致/)
+})
+test('saved per-model defaults, explicit session overrides, summary choices and Fast are request-local', async t => {
+  const entry = { ...model, efforts: ['none', 'low', 'high', 'ultra'], defaultEffort: 'low', serviceTiers: [{ id: 'priority', name: 'Fast', description: '' }] }
+  let account = { ...capture('settings'), models: [entry], settings: [{ accountId: 'settings', model: entry.id, reasoningEffort: 'high', serviceTier: 'priority', reasoningSummary: 'detailed' }] }
+  const adapter = new CodexAdapter(config, { capture: async () => ({ ...account, models: structuredClone(account.models), settings: structuredClone(account.settings) }) })
+  const options = { provider: 'codex', model: entry.id, messages: [{ role: 'user', content: [{ type: 'text', text: 'fixture' }] }] }
+  let sent
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const headers = new Headers(init.headers)
+    sent = JSON.parse(headers.get('content-encoding') === 'zstd' ? zstdDecompressSync(init.body).toString() : init.body)
+    return fixtureResponse()
+  })
+  const old = await adapter.prepareCall('codex', entry.id)
+  account = { ...account, settings: [{ ...account.settings[0], reasoningEffort: 'none', serviceTier: 'default', reasoningSummary: 'none' }] }
+  await Array.fromAsync(old.stream(options))
+  assert.equal(sent.reasoning.effort, 'high'); assert.equal(sent.service_tier, 'priority'); assert.equal(sent.reasoning.summary, 'detailed')
+  await Array.fromAsync(adapter.stream(options))
+  assert.equal(sent.reasoning.effort, 'none'); assert.equal(sent.service_tier, 'default'); assert.equal(sent.reasoning.summary, undefined)
+  await Array.fromAsync(adapter.stream({ ...options, reasoningEffort: 'ultra' }))
+  assert.equal(sent.reasoning.effort, 'ultra'); assert.equal(sent.reasoning.summary, undefined, 'disabled summaries stay disabled with thinking enabled')
+  for (const summary of ['auto', 'concise', 'detailed']) {
+    account = { ...account, settings: [{ ...account.settings[0], reasoningSummary: summary }] }
+    await Array.fromAsync(adapter.stream({ ...options, reasoningEffort: 'high' }))
+    assert.equal(sent.reasoning.summary, summary)
+  }
+  account = { ...account, settings: [{ ...account.settings[0], serviceTier: 'unadvertised' }] }
+  await assert.rejects(adapter.prepareCall('codex', entry.id), /不再适用/)
+})

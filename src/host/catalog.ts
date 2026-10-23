@@ -18,9 +18,16 @@ export function parseModels(value: unknown): { models: CodexModel[]; cursor: str
     })
     const input = entry.inputModalities ?? ['text', 'image']
     if (!Array.isArray(input) || !input.includes('text') || input.some(value => value !== 'text' && value !== 'image')) throw new Error('Codex 输入类型尚不受支持')
+    const tiers = entry.serviceTiers ?? []
+    if (!Array.isArray(tiers)) throw new Error('Codex 速度档位格式无效')
+    const serviceTiers = tiers.map(raw => {
+      const tier = object(raw)
+      if (typeof tier.id !== 'string' || !tier.id || typeof tier.name !== 'string') throw new Error('Codex 速度档位无效')
+      return { id: tier.id, name: tier.name, description: typeof tier.description === 'string' ? tier.description : '' }
+    })
     return { id: entry.model, name: entry.displayName, description: typeof entry.description === 'string' ? entry.description : '',
       input, efforts, defaultEffort: typeof entry.defaultReasoningEffort === 'string' ? entry.defaultReasoningEffort : null,
-      isDefault: entry.isDefault === true }
+      isDefault: entry.isDefault === true, serviceTiers, defaultServiceTier: typeof entry.defaultServiceTier === 'string' ? entry.defaultServiceTier : null }
   })
   return { models, cursor: typeof page.nextCursor === 'string' ? page.nextCursor : null }
 }

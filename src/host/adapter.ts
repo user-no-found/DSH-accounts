@@ -4,18 +4,19 @@ import { requestImageDimensions, type ImageAttachmentRef } from '@deepseek-ai/ds
 import { LlmAdapter, LlmError, resolveRetryPolicy, type GenerateOptions, type PreparedAdapterCall, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
-import type { Api, Model, ModelThinkingLevel, ThinkingLevelMap } from '@earendil-works/pi-ai'
+import type { Model, ModelThinkingLevel, ThinkingLevelMap } from '@earendil-works/pi-ai'
 import type { Config } from '../config.js'
 import type { AccountManager, AccountCapture } from './accounts.js'
+import { defaultEffort, describeModel, modelSettings, requestEffort, requestPayload } from './request-options.js'
 
 const levels: ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 /** Build only models actually returned by the official account catalog. */
-export function accountProfile(config: Config, capture: AccountCapture): ResolvedPiAiProviderProfile {
+export function accountProfile(config: Config, capture: AccountCapture, controls?: { model: string; effort?: string }): ResolvedPiAiProviderProfile {
   const base = openaiCodexProvider()
   const known = new Map(base.getModels().map(model => [model.id, model]))
-  const models: Model<Api>[] = capture.models.map(item => {
+  const models: Model<'openai-codex-responses'>[] = capture.models.map(item => {
     const seed = known.get(item.id)
-    const thinkingLevelMap: ThinkingLevelMap = Object.fromEntries(levels.map(level => [level, item.efforts.includes(level) ? level : null]))
+    const thinkingLevelMap: ThinkingLevelMap = Object.fromEntries(levels.map(level => [level, level === 'off' ? item.efforts.includes('none') ? 'none' : null : item.efforts.includes(level) ? level : null]))
     return {
       ...seed, id: item.id, name: item.name, api: 'openai-codex-responses', provider: config.provider,
       baseUrl: 'https://chatgpt.com/backend-api', input: item.input, reasoning: item.efforts.length > 0,
@@ -30,6 +31,16 @@ export function accountProfile(config: Config, capture: AccountCapture): Resolve
     maxRequestImageBytes: config.maxRequestImageBytes, requestImagePixelBudget: config.requestImagePixelBudget,
     requestImageMaxBytes: config.requestImageMaxBytes, retryPolicy: resolveRetryPolicy(undefined, 'codex.retryPolicy'),
     piProvider: { ...base, id: config.provider, name: `Codex · ${capture.label}`, getModels: () => models,
+      streamSimple: (model, context, options) => {
+        const target = models.find(item => item.id === model.id)
+        if (!target) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+        return base.streamSimple(target, context, { ...options, onPayload: payload => {
+        const item = capture.models.find(item => item.id === model.id)
+        if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+        const settings = modelSettings(capture, item)
+        return requestPayload(payload, item, settings, controls?.model === item.id ? controls.effort : defaultEffort(item, settings))
+        } })
+      },
       // pi-ai calls its request-token slot apiKey even for a Codex OAuth bearer.
       auth: { apiKey: { name: 'Official Codex OAuth', resolve: async () => ({ auth: { apiKey: capture.token }, source: 'Codex OAuth' }) } } },
     modelErrors: new Map(), configuredMaxTokens: new Map(),
@@ -48,8 +59,8 @@ export class CodexAdapter extends LlmAdapter {
   override async listModels(provider: string) {
     return (await this.accounts.models()).map(model => ({ provider, id: model.id, name: model.name, inputModalities: model.input }))
   }
-  private adapter(capture: AccountCapture): PiAiAdapter {
-    const profiles = new Map([[this.config.provider, accountProfile(this.config, capture)]])
+  private adapter(capture: AccountCapture, controls?: { model: string; effort?: string }): PiAiAdapter {
+    const profiles = new Map([[this.config.provider, accountProfile(this.config, capture, controls)]])
     return new PiAiAdapter({
       profiles: () => profiles,
       resolveApiKey: async () => capture.token,
@@ -68,13 +79,21 @@ export class CodexAdapter extends LlmAdapter {
   }
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
     const capture = await this.capture(signal)
-    return this.adapter(capture).resolveModel(provider, model, signal)
+    const info = await this.adapter(capture).resolveModel(provider, model, signal)
+    const item = capture.models.find(item => item.id === model)!
+    return describeModel(info, item, modelSettings(capture, item))
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const capture = await this.capture(signal)
     const bound = await this.adapter(capture).prepareCall(provider, model, signal)
-    return { model: bound.model, stream: options => bound.stream({ ...options,
-      signal: options.signal ? AbortSignal.any([options.signal, capture.signal]) : capture.signal }) }
+    const item = capture.models.find(item => item.id === model)!
+    const settings = modelSettings(capture, item)
+    return { model: describeModel(bound.model, item, settings), stream: options => {
+      if (options.provider !== provider || options.model !== model) throw new LlmError('Codex 请求与已准备模型不一致', 'MODEL_MISMATCH')
+      const effort = requestEffort(item, settings, options.reasoningEffort)
+      return this.adapter(capture, { model, ...effort ? { effort } : {} }).stream({ ...options, reasoningEffort: undefined,
+        signal: options.signal ? AbortSignal.any([options.signal, capture.signal]) : capture.signal })
+    } }
   }
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const bound = await this.prepareCall(options.provider, options.model, options.signal)

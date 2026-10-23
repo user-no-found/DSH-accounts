@@ -2,8 +2,9 @@
 import { writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 export const model = { id: 'fixture-model', model: 'fixture-model', displayName: '隔离测试模型', description: '仅供测试',
-  supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }],
-  defaultReasoningEffort: 'low', inputModalities: ['text', 'image'], isDefault: true }
+  supportedReasoningEfforts: [{ reasoningEffort: 'none' }, { reasoningEffort: 'low' }, { reasoningEffort: 'high' }, { reasoningEffort: 'ultra' }],
+  defaultReasoningEffort: 'low', inputModalities: ['text', 'image'], isDefault: true,
+  serviceTiers: [{ id: 'priority', name: 'Fast', description: '2x speed, increased usage' }], defaultServiceTier: null }
 export function fakeToken(id, expires = Date.now() + 3600000) {
   return ['eyJhbGciOiJub25lIn0', Buffer.from(JSON.stringify({ exp: Math.floor(expires / 1000),
     'https://api.openai.com/auth': { chatgpt_account_id: `fixture-${id}` } })).toString('base64url'), 'synthetic-signature'].join('.')

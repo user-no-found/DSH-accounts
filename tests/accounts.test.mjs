@@ -8,6 +8,7 @@ import { accountApi } from '../lib/host/api.js'
 import { resolveConfig } from '../lib/config.js'
 import { AccountStore, accountId } from '../lib/host/store.js'
 import { FakeRpc, until } from './fixtures/accounts.mjs'
+import { SettingsStore } from '../lib/host/settings.js'
 async function setup(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'codex-account-test-'))
   const config = resolveConfig({ dataDirectory: root, ...options })
@@ -99,4 +100,43 @@ test('backend refuses invalid IDs, settings, sign-in method and unsigned account
   const account = await manager.create('未登录')
   await assert.rejects(manager.select(account.id)); await assert.rejects(manager.login(account.id, 'invalid'))
   assert.deepEqual(await manager.models(), [])
+})
+
+test('model settings are account-scoped, validated, persisted privately and captured without mutable sharing', async t => {
+  const { manager, root, rpcs } = await setup(t)
+  const a = await signedIn(manager, rpcs, 'A'), b = await signedIn(manager, rpcs, 'B')
+  const settings = { reasoningEffort: 'ultra', serviceTier: 'priority', reasoningSummary: 'detailed' }
+  await manager.configureModel(a, 'fixture-model', settings)
+  const old = await manager.capture()
+  assert.equal(old.settings[0].reasoningEffort, 'ultra')
+  await manager.configureModel(a, 'fixture-model', { ...settings, reasoningEffort: 'none', reasoningSummary: 'none' })
+  assert.equal(old.settings[0].reasoningEffort, 'ultra', 'prepared settings stay immutable')
+  await manager.select(b); assert.deepEqual((await manager.capture()).settings, [])
+  const file = join(root, 'model-settings.json')
+  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  const reloaded = new SettingsStore(file); await reloaded.open()
+  assert.equal(reloaded.get(a, 'fixture-model').reasoningEffort, 'none')
+  const reopened = new AccountManager(resolveConfig({ dataDirectory: root }), undefined, home => new FakeRpc(home), 'test')
+  await reopened.open()
+  assert.equal(reopened.snapshot().settings[0].reasoningSummary, 'none')
+  assert.equal(reopened.snapshot().accounts.find(item => item.id === a).status, 'signed-in')
+  await reopened.close()
+  for (const invalid of [
+    { ...settings, reasoningEffort: 'invented' }, { ...settings, serviceTier: 'ultrafast' },
+    { ...settings, reasoningSummary: 'raw-thoughts' }, { ...settings, extra: true },
+  ]) await assert.rejects(manager.configureModel(a, 'fixture-model', invalid))
+  await assert.rejects(manager.configureModel(a, 'not-in-catalog', settings))
+  await manager.remove(a)
+  assert.ok(manager.snapshot().settings.every(item => item.accountId !== a))
+})
+test('settings API preserves validation and authenticated same-origin boundaries', async t => {
+  const { manager, rpcs } = await setup(t), id = await signedIn(manager, rpcs)
+  const call = (settings, origin = 'http://localhost') => accountApi(manager, new Request('http://localhost/api/fndsh-codex/accounts', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ action: 'settings', id, model: 'fixture-model', settings }),
+  }))
+  const settings = { reasoningEffort: 'none', serviceTier: 'priority', reasoningSummary: 'none' }
+  const response = await call(settings)
+  assert.equal(response.status, 200); assert.equal((await response.json()).settings[0].reasoningEffort, 'none')
+  assert.equal((await call({ ...settings, serviceTier: 'unadvertised' })).status, 400)
+  assert.equal((await call(settings, 'https://evil.invalid')).status, 403)
 })

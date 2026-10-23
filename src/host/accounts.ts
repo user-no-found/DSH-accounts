@@ -2,11 +2,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { Config } from '../config.js'
-import type { AccountView, CodexModel, Snapshot } from '../shared/contracts.js'
+import type { AccountView, CodexModel, ModelPreference, Snapshot } from '../shared/contracts.js'
 import { fetchModels, object } from './catalog.js'
 import { AccountStore, label, privateDirectory } from './store.js'
 import { CodexRpc, codexPackage, type Rpc } from './rpc.js'
+import { SettingsStore, validateSettings } from './settings.js'
 
 export interface AccountCapture {
   id: string
@@ -14,10 +16,12 @@ export interface AccountCapture {
   token: string
   models: CodexModel[]
   signal: AbortSignal
+  settings: ModelPreference[]
 }
 export class AccountManager {
   readonly store: AccountStore
   readonly codexVersion: string
+  private readonly settings: SettingsStore
   private readonly rpcs = new Map<string, Rpc>()
   private readonly queues = new Map<string, Promise<unknown>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -29,11 +33,12 @@ export class AccountManager {
       JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version),
     version?: string) {
     this.store = new AccountStore(config.dataDirectory)
+    this.settings = new SettingsStore(join(config.dataDirectory, 'model-settings.json'))
     this.codexVersion = version ?? codexPackage().version
   }
-  async open(): Promise<void> { await this.store.open() }
+  async open(): Promise<void> { await this.store.open(); await this.settings.open() }
   snapshot(): Snapshot {
-    return { ...this.store.snapshot(), provider: this.config.provider, codexVersion: this.codexVersion }
+    return { ...this.store.snapshot(), provider: this.config.provider, codexVersion: this.codexVersion, settings: this.settings.snapshot() }
   }
   private sequence<T>(id: string, work: () => Promise<T>): Promise<T> {
     this.store.get(id)
@@ -103,6 +108,15 @@ export class AccountManager {
     await this.sequence(id, async () => {
       if (this.store.get(id).status !== 'signed-in') throw new Error('请先登录该账号')
       await this.store.update(draft => { draft.activeAccountId = id }); this.changed()
+    })
+  }
+  async configureModel(id: string, model: unknown, value: unknown): Promise<void> {
+    await this.sequence(id, async () => {
+      const account = this.store.get(id)
+      if (account.status !== 'signed-in') throw new Error('请先登录账号')
+      const entry = account.models.find(item => item.id === model)
+      if (!entry) throw new Error('模型不属于当前账号目录')
+      await this.settings.save(id, entry.id, validateSettings(value, entry)); this.changed()
     })
   }
   async login(id: string, method: unknown): Promise<void> {
@@ -197,7 +211,8 @@ export class AccountManager {
       }
       if (credentials.expiresAt <= Date.now()) throw new Error('Codex 登录已过期，请重新登录')
       const account = this.store.get(id)
-      return { id, label: account.label, token: credentials.token, models: account.models, signal: this.lifetime(id).signal }
+      return { id, label: account.label, token: credentials.token, models: account.models, signal: this.lifetime(id).signal,
+        settings: this.settings.snapshot().filter(item => item.accountId === id) }
     })
   }
   async models(signal?: AbortSignal): Promise<CodexModel[]> {
@@ -225,6 +240,7 @@ export class AccountManager {
   async remove(id: string): Promise<void> {
     await this.sequence(id, async () => {
       await this.logoutLocked(id)
+      await this.settings.remove(id)
       await rm(this.store.home(id), { recursive: true, force: true })
       await this.store.update(draft => { draft.accounts = draft.accounts.filter(value => value.id !== id) })
       this.changed()
@@ -235,7 +251,7 @@ export class AccountManager {
     for (const id of this.timers.keys()) this.clearTimer(id)
     for (const controller of this.lifetimes.values()) controller.abort()
     await Promise.allSettled([...this.rpcs.values()].map(rpc => rpc.close()))
-    await Promise.allSettled([...this.queues.values()]); await this.store.drain()
+    await Promise.allSettled([...this.queues.values()]); await this.store.drain(); await this.settings.drain()
     this.rpcs.clear()
   }
 }

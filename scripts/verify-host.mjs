@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { verifyModelSettings } from './verify-model-settings.mjs'
 
 const { values } = parseArgs({ options: { fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' }, pnpm: { type: 'string' }, archive: { type: 'string' } } })
 if (!values.fndsh || !values.playwright || !values.chromium || !values.pnpm) throw new Error('需要 --fndsh、--playwright、--chromium、--pnpm 的本机路径')
@@ -136,6 +137,10 @@ try {
   await page.screenshot({ path: join(artifacts, 'codex-catalog-test.png'), fullPage: true })
   assert.deepEqual(errors, [])
   console.log('Synthetic signed-in/catalog/device-code UI states passed; no live authorization used')
+  await page.unroute('**/api/fndsh-codex/accounts')
+  await page.setViewportSize({ width: 430, height: 1500 })
+  await verifyModelSettings({ app, page, manifest, account: retained.accounts[0], temporary, artifacts, theme })
+  assert.deepEqual(errors, [])
   console.log('No real ChatGPT sign-in, credentials, device codes or paid inference used')
 } catch (error) {
   if (page && !page.isClosed()) {
