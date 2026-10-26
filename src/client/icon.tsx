@@ -1,7 +1,10 @@
-/** Official mark from the Codex documentation, bundled locally for all plugin surfaces. */
+/** Account-panel artwork and the provider-specific Codex mark are bundled locally. */
 import icon from '../../icon.svg'
+import accountsIcon from '../../icon.png'
 export function CodexIcon({ size = 20 }: { size?: number }) {
   return <img src={icon} width={size} height={size} alt="" aria-hidden="true" className="cx-codex-icon" />
 }
 /** Follow the native sidebar's expanded and collapsed icon sizes. */
-export function SidebarCodexIcon({ size = 16 }: { size?: number }) { return <CodexIcon size={size} /> }
+export function SidebarAccountsIcon({ size = 20 }: { size?: number }) {
+  return <img src={accountsIcon} width={size} height={size} alt="" aria-hidden="true" className="cx-accounts-icon" />
+}

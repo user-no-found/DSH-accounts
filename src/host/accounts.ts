@@ -5,8 +5,11 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Config } from '../config.js'
 import type { AccountView, CodexModel, ModelPreference, Snapshot } from '../shared/contracts.js'
-import { fetchModels, object } from './catalog.js'
-import { AccountStore, label, privateDirectory } from './store.js'
+import { fetchModels } from './catalog.js'
+import { object } from './protocol-values.js'
+import { AccountStatus } from './account-status.js'
+import { AccountStore } from './store.js'
+import { label, privateDirectory } from './private-files.js'
 import { CodexRpc, codexPackage, type Rpc } from './rpc.js'
 import { SettingsStore, validateSettings } from './settings.js'
 
@@ -27,6 +30,11 @@ export class AccountManager {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly lifetimes = new Map<string, AbortController>()
   private readonly fetched = new Map<string, number>()
+  private readonly usage: AccountStatus
+  private readonly refreshes = new Map<string, Promise<void>>()
+  private readonly checking = new Set<string>()
+  private readonly lastPoll = new Map<string, number>()
+  private refreshTimer: ReturnType<typeof setInterval> | undefined
   private closed = false
   constructor(readonly config: Config, private readonly changed: () => void = () => undefined,
     private readonly factory: (home: string) => Rpc = home => new CodexRpc(home, config.rpcTimeoutSeconds * 1000,
@@ -34,11 +42,36 @@ export class AccountManager {
     version?: string) {
     this.store = new AccountStore(config.dataDirectory)
     this.settings = new SettingsStore(join(config.dataDirectory, 'model-settings.json'))
+    this.usage = new AccountStatus(join(config.dataDirectory, 'official-status.json'))
     this.codexVersion = version ?? codexPackage().version
   }
-  async open(): Promise<void> { await this.store.open(); await this.settings.open() }
+  async open(): Promise<void> {
+    await this.store.open(); await this.settings.open()
+    await this.usage.open(this.store.snapshot().accounts.filter(account => account.status === 'signed-in').map(account => account.id))
+    this.refreshTimer = setInterval(() => this.poll(), this.config.accountRefreshSeconds * 1000)
+    this.refreshTimer.unref()
+  }
   snapshot(): Snapshot {
-    return { ...this.store.snapshot(), provider: this.config.provider, codexVersion: this.codexVersion, settings: this.settings.snapshot() }
+    const snapshot = this.store.snapshot()
+    return { ...snapshot, provider: this.config.provider, codexVersion: this.codexVersion, settings: this.settings.snapshot(),
+      usage: Object.fromEntries(snapshot.accounts.map(account => [account.id, this.usage.get(account.id)])) }
+  }
+  poll(): void {
+    for (const account of this.store.snapshot().accounts) {
+      const checked = Math.max(this.usage.get(account.id).limits.checkedAt ?? 0, this.lastPoll.get(account.id) ?? 0)
+      if (account.status !== 'signed-in' || this.queues.has(account.id) || this.checking.has(account.id) || Date.now() - checked < this.config.accountRefreshSeconds * 1000) continue
+      this.checking.add(account.id)
+      this.lastPoll.set(account.id, Date.now())
+      void (async () => {
+        if (this.store.get(account.id).status !== 'signed-in') return
+        const signal = this.lifetime(account.id).signal
+        const usage = await this.usage.refresh(account.id, await this.rpc(account.id), signal)
+        if (signal.aborted || this.store.get(account.id).status !== 'signed-in') return
+        const plan = usage.limits.status === 'ready' ? usage.limits.value?.buckets.find(bucket => bucket.id === 'codex')?.plan : null
+        if (plan && plan !== 'unknown') await this.store.edit(account.id, value => { value.plan = plan })
+        this.changed()
+      })().catch(() => undefined).finally(() => this.checking.delete(account.id))
+    }
   }
   private sequence<T>(id: string, work: () => Promise<T>): Promise<T> {
     this.store.get(id)
@@ -61,8 +94,21 @@ export class AccountManager {
     if (held) return held
     const home = this.store.home(id)
     await privateDirectory(home)
+    if (this.closed) throw new Error('Codex 插件已关闭')
+    const existing = this.rpcs.get(id)
+    if (existing) return existing
     const rpc = this.factory(home)
     rpc.onNotification((method, params) => {
+      if (this.closed) return
+      if (method === 'account/rateLimits/updated') {
+        void this.sequence(id, async () => {
+          if (this.store.get(id).status !== 'signed-in') return
+          const plan = this.usage.updateLimits(id, params)
+          if (plan && plan !== 'unknown') await this.store.edit(id, account => { account.plan = plan })
+          this.changed()
+        }).catch(() => undefined)
+        return
+      }
       if (method !== 'account/login/completed' || this.closed) return
       let event: Record<string, unknown>
       try { event = object(params) } catch { return }
@@ -160,7 +206,7 @@ export class AccountManager {
       }
     })
   }
-  private async refreshLocked(id: string, rpc: Rpc, force = false, signal?: AbortSignal): Promise<void> {
+  private async refreshLocked(id: string, rpc: Rpc, force = false, signal?: AbortSignal, withUsage = true): Promise<void> {
     const result = object(await rpc.request('account/read', { refreshToken: force }, signal))
     const account = result.account === null ? null : object(result.account)
     if (!account || account.type !== 'chatgpt') {
@@ -170,6 +216,7 @@ export class AccountManager {
         value.status = 'signed-out'; value.login = null; value.models = []; value.email = null; value.plan = null
         if (draft.activeAccountId === id) draft.activeAccountId = null
       })
+      this.usage.clear(id)
       throw new Error('请先登录 Codex 账号')
     }
     await this.store.edit(id, value => {
@@ -177,24 +224,47 @@ export class AccountManager {
       value.email = typeof account.email === 'string' ? account.email : null
       value.plan = typeof account.planType === 'string' ? account.planType : null
     })
+    const statusTask = withUsage ? this.usage.refresh(id, rpc, signal) : undefined
+    let catalogFailed = false
     try {
       const models = await fetchModels(rpc, signal)
       await this.store.edit(id, value => { value.models = models })
       this.fetched.set(id, Date.now())
     } catch {
+      catalogFailed = true
       await this.store.edit(id, value => { value.error = '账号已登录，模型目录刷新失败，请重试' })
-      throw new Error('模型目录刷新失败，请检查网络后重试')
     }
+    const usage = await statusTask
+    const plan = usage?.limits.status === 'ready' ? usage.limits.value?.buckets.find(bucket => bucket.id === 'codex')?.plan : null
+    if (plan && plan !== 'unknown') await this.store.edit(id, value => { value.plan = plan })
+    if (catalogFailed) throw new Error('模型目录刷新失败，请检查网络后重试')
   }
-  async refresh(id: string, signal?: AbortSignal): Promise<void> {
-    await this.sequence(id, async () => {
+  async refresh(id: string, signal?: AbortSignal, force = true, withUsage = true): Promise<void> {
+    const key = `${id}:${force}:${withUsage}`, held = this.refreshes.get(key)
+    if (held) return held
+    const work = this.sequence(id, async () => {
       if (this.store.get(id).login) throw new Error('登录进行中，请先完成或取消')
-      try { await this.refreshLocked(id, await this.rpc(id), false, signal) }
+      try { await this.refreshLocked(id, await this.rpc(id), force, signal, withUsage) }
       catch {
-        await this.rpcs.get(id)?.close(); this.rpcs.delete(id)
+        await this.store.edit(id, account => { account.error = '无法完成官方刷新，请检查网络或重新登录；现有信息可能已过期。' })
         throw new Error('无法刷新 Codex 账号，请检查网络或重新登录')
       }
       finally { this.changed() }
+    })
+    this.refreshes.set(key, work)
+    try { await work } finally { if (this.refreshes.get(key) === work) this.refreshes.delete(key) }
+  }
+  async refreshAll(signal?: AbortSignal): Promise<void> {
+    const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in')
+    const result = await Promise.allSettled(signedIn.map(account => this.refresh(account.id, signal)))
+    if (result.some(item => item.status === 'rejected')) throw new Error('部分账号刷新失败，请查看账号状态')
+  }
+  async resetQuota(id: string, key: unknown, creditId: unknown, confirmed: unknown, signal?: AbortSignal): Promise<void> {
+    if (confirmed !== true || typeof key !== 'string' || creditId != null && typeof creditId !== 'string') throw new Error('请先确认重置操作')
+    await this.sequence(id, async () => {
+      if (this.store.get(id).status !== 'signed-in') throw new Error('请先登录该账号')
+      await this.usage.consume(id, await this.rpc(id), key, typeof creditId === 'string' ? creditId : null, signal)
+      this.changed()
     })
   }
   async capture(signal?: AbortSignal): Promise<AccountCapture> {
@@ -203,10 +273,10 @@ export class AccountManager {
     return this.sequence(id, async () => {
       if (this.store.get(id).status !== 'signed-in') throw new Error('当前 Codex 账号需要重新登录')
       const rpc = await this.rpc(id)
-      if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refreshLocked(id, rpc, false, signal)
+      if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refreshLocked(id, rpc, false, signal, false)
       let credentials = await this.store.credentials(id)
       if (credentials.expiresAt < Date.now() + 60000) {
-        await this.refreshLocked(id, rpc, true, signal)
+        await this.refreshLocked(id, rpc, true, signal, false)
         credentials = await this.store.credentials(id)
       }
       if (credentials.expiresAt <= Date.now()) throw new Error('Codex 登录已过期，请重新登录')
@@ -218,7 +288,7 @@ export class AccountManager {
   async models(signal?: AbortSignal): Promise<CodexModel[]> {
     const id = this.store.snapshot().activeAccountId
     if (!id || this.store.get(id).status !== 'signed-in') return []
-    if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refresh(id, signal)
+    if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refresh(id, signal, false, false)
     return this.store.get(id).models
   }
   private async logoutLocked(id: string): Promise<void> {
@@ -229,6 +299,7 @@ export class AccountManager {
     // Official logout owns credential removal/revocation; metadata changes only after it succeeds.
     await rpc.request('account/logout')
     await rpc.close(); this.rpcs.delete(id); this.fetched.delete(id)
+    this.usage.clear(id)
     await this.store.update(draft => {
       const account = draft.accounts.find(value => value.id === id)!
       account.login = null; account.status = 'signed-out'; account.email = null; account.plan = null; account.error = null; account.models = []
@@ -248,10 +319,12 @@ export class AccountManager {
   }
   async close(): Promise<void> {
     this.closed = true
+    clearInterval(this.refreshTimer)
     for (const id of this.timers.keys()) this.clearTimer(id)
     for (const controller of this.lifetimes.values()) controller.abort()
     await Promise.allSettled([...this.rpcs.values()].map(rpc => rpc.close()))
     await Promise.allSettled([...this.queues.values()]); await this.store.drain(); await this.settings.drain()
+    await this.usage.close()
     this.rpcs.clear()
   }
 }

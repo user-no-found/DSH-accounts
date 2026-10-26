@@ -1,4 +1,5 @@
 /** Safe public account and catalog values; never carry OAuth credentials. */
+import type { CodexAccountStatus } from './account-status.js'
 export interface CodexModel {
   id: string
   name: string
@@ -40,4 +41,5 @@ export interface Snapshot {
   provider: string
   codexVersion: string
   settings: ModelPreference[]
+  usage: Record<string, CodexAccountStatus>
 }

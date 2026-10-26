@@ -1,4 +1,4 @@
-/** Native account management and model routing over the official Codex client. */
+/** Native accounts and balances with official Codex login and model routing. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-llm'
@@ -7,14 +7,22 @@ import { resolveConfig } from './config.js'
 import { AccountManager } from './host/accounts.js'
 import { CodexAdapter } from './host/adapter.js'
 import { accountApi } from './host/api.js'
+import { DeepSeekManager } from './host/deepseek.js'
+import { deepseekApi } from './host/deepseek-api.js'
+import { deepseekSources } from './host/deepseek-sources.js'
 export const name = 'fndsh-codex'
 export const inject = ['connection', 'llm']
 export async function apply(ctx: Context, input: unknown): Promise<void> {
   const config = resolveConfig(input)
   const manager = new AccountManager(config, () => ctx.emit('llm/adapters-updated'))
+  const deepseek = new DeepSeekManager(config, () => deepseekSources(ctx))
   await manager.open()
   ctx.effect(() => () => manager.close())
+  await deepseek.open()
+  ctx.effect(() => () => deepseek.close())
   ctx.llm.registerAdapter([config.provider], new CodexAdapter(config, manager, ctx))
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-codex/accounts', methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: request => accountApi(manager, request) }))
+  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-codex/deepseek', methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: request => deepseekApi(deepseek, request) }))
 }

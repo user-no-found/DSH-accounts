@@ -28,6 +28,24 @@ async function signedIn(manager, rpcs, name = '隔离测试账号', expiration) 
   await until(() => manager.snapshot().activeAccountId !== null)
   return account.id
 }
+test('background quota queries do not block model capture or model catalog refresh', async t => {
+  const { manager, rpcs } = await setup(t)
+  const id = await signedIn(manager, rpcs), rpc = rpcs.get(id), original = rpc.request.bind(rpc)
+  await new Promise(resolve => setImmediate(resolve))
+  let release, entered
+  const gate = new Promise(resolve => { release = resolve }), started = new Promise(resolve => { entered = resolve })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 301000 })
+  rpc.request = async (method, params) => {
+    if (method === 'account/rateLimits/read' || method === 'account/usage/read') { entered(); await gate }
+    return original(method, params)
+  }
+  try {
+    manager.poll(); await started
+    const value = await Promise.race([manager.capture(), new Promise((_, reject) => setTimeout(() => reject(new Error('capture blocked by quota')), 500))])
+    assert.equal(value.id, id)
+    assert.ok(value.models.length)
+  } finally { release() }
+})
 test('multiple isolated accounts persist safe metadata, rename and switch without sharing credentials', async t => {
   const { manager, root, rpcs } = await setup(t)
   const a = await signedIn(manager, rpcs, '个人测试'), b = await signedIn(manager, rpcs, '工作测试')
@@ -50,6 +68,24 @@ test('near-expired access tokens refresh once under concurrent captures', async 
   const id = await signedIn(manager, rpcs, undefined, Date.now() - 1000)
   const values = await Promise.all([manager.capture(), manager.capture(), manager.capture()])
   assert.equal(rpcs.get(id).refreshes, 1); assert.ok(values.every(value => value.token === values[0].token))
+})
+test('manual refresh forces official credentials and changes a stale subscription without losing model access', async t => {
+  const { manager, rpcs } = await setup(t)
+  const id = await signedIn(manager, rpcs)
+  assert.equal(manager.snapshot().accounts[0].plan, 'plus')
+  rpcs.get(id).serverPlan = 'free'
+  await manager.refresh(id)
+  const snapshot = manager.snapshot()
+  assert.equal(rpcs.get(id).refreshes, 1)
+  assert.equal(snapshot.accounts[0].plan, 'free')
+  assert.equal(snapshot.usage[id].limits.status, 'ready')
+  assert.equal(snapshot.usage[id].limits.value.buckets[0].secondary.remainingPercent, 35)
+  await assert.rejects(manager.resetQuota(id, crypto.randomUUID(), 'card-' + id, false))
+  const key = crypto.randomUUID()
+  await manager.resetQuota(id, key, 'card-' + id, true)
+  await manager.resetQuota(id, key, 'card-' + id, true)
+  assert.equal(rpcs.get(id).calls.filter(call => call.method.endsWith('/consume')).length, 1)
+  assert.equal(manager.snapshot().usage[id].reset.outcome, 'reset')
 })
 test('logout cancels captured inference and clears selection; deletion removes only its own home', async t => {
   const { manager, root, rpcs } = await setup(t)

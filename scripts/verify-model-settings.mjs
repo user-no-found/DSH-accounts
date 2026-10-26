@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { CodexAdapter } from '../lib/host/adapter.js'
 import { parseModels } from '../lib/host/catalog.js'
 import { resolveConfig } from '../lib/config.js'
@@ -31,7 +32,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   registry.activeAccountId = null
   writeFileSync(file, JSON.stringify(registry, null, 2) + '\n')
   assert.equal((await app.ctx.pluginManager.setBundleEnabled(manifest.name, true)).application, 'applied')
-  await page.getByRole('button', { name: 'Codex 账号', exact: true }).click()
+  await page.getByRole('button', { name: '账号与余额', exact: true }).click()
   const card = page.getByRole('article', { name: registry.accounts[0].label, exact: true })
   await card.getByRole('button', { name: '模型 1', exact: true }).click()
   const entry = page.locator('.cx-model').filter({ hasText: 'fixture-model' })
@@ -51,13 +52,15 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   await effort.selectOption('none'); await summary.selectOption('none'); saved = await save()
   assert.equal(saved.reasoningEffort, 'none'); assert.equal(saved.reasoningSummary, 'none')
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: 'Codex 账号', exact: true }).click()
+  await page.getByRole('button', { name: '账号与余额', exact: true }).click()
   await page.getByRole('article', { name: registry.accounts[0].label, exact: true }).getByRole('button', { name: '模型 1', exact: true }).click()
   await page.locator('.cx-model summary').click()
   assert.equal(await effort.inputValue(), 'none'); assert.equal(await tier.inputValue(), 'priority'); assert.equal(await summary.inputValue(), 'none')
   await page.locator('.cx-eyebrow').evaluate(element => { element.textContent = '隔离验证 · 模型目录为测试数据，设置通过真实 Host API 保存' })
   await theme(true)
   assert.ok(await page.locator('.cx-brand img').evaluate(image => image.complete && image.naturalWidth > 0))
+  const sidebarIcon = page.locator('.cx-accounts-icon')
+  assert.ok(await sidebarIcon.evaluate(image => image.complete && image.naturalWidth > 0 && getComputedStyle(image).filter === 'none'))
   assert.ok(await page.locator('.fndsh-codex').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
   await page.screenshot({ path: join(artifacts, 'codex-settings-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1550, height: 1200 })
@@ -66,7 +69,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   assert.equal(restored.settings[0].reasoningEffort, 'none')
   await page.getByRole('button', { name: '插件', exact: true }).click()
   await page.getByText('已安装插件', { exact: true }).waitFor()
-  const source = await page.getByText('Codex 账号', { exact: true }).last().evaluate(element => {
+  const source = await page.getByText('账号与余额', { exact: true }).last().evaluate(element => {
     let parent = element
     while (parent && parent !== document.body) {
       const image = parent.querySelector('img')
@@ -78,10 +81,13 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   assert.ok(source, '插件列表未呈现声明的图标')
   const icon = await page.evaluate(async source => {
     const response = await fetch(source)
-    return { status: response.status, body: await response.text() }
+    const bytes = await response.arrayBuffer()
+    const hash = await crypto.subtle.digest('SHA-256', bytes)
+    return { status: response.status, sha256: [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('') }
   }, source)
   assert.equal(icon.status, 200)
-  assert.ok(icon.body.includes('M252.794 108.802'), '列表必须读取新的官方标识')
+  const expected = createHash('sha256').update(readFileSync(new URL('../icon.png', import.meta.url))).digest('hex')
+  assert.equal(icon.sha256, expected, '插件列表必须使用发布的透明钱包图标')
   await page.screenshot({ path: join(artifacts, 'codex-installed-icon.png'), fullPage: true })
-  console.log('Real Host passed: native none/ultra/default capabilities, authenticated per-model settings, Fast/summary, persisted reload, icon and mobile UI')
+  console.log('Real Host passed: native model settings, persisted reload, transparent wallet icon without recoloring, and mobile UI')
 }

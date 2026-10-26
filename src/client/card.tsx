@@ -1,9 +1,11 @@
 /** Display safe account details and collect explicit management intents. */
 import { useState } from 'react'
 import type { AccountView } from '../shared/contracts.js'
-export type Command = (action: string, values?: Record<string, unknown>) => Promise<boolean>
-export function AccountCard({ account, active, selected, busy, command, showModels }: {
-  account: AccountView; active: boolean; selected: boolean; busy: boolean; command: Command; showModels(): void
+import type { CodexAccountStatus } from '../shared/account-status.js'
+import { AccountUsage } from './account-usage.js'
+import type { Command } from './commands.js'
+export function AccountCard({ account, usage, active, selected, busy, command, showModels }: {
+  account: AccountView; usage?: CodexAccountStatus; active: boolean; selected: boolean; busy: boolean; command: Command; showModels(): void
 }) {
   const [editing, setEditing] = useState(false), [name, setName] = useState(account.label), [removing, setRemoving] = useState(false)
   const run = (action: string, values: Record<string, unknown> = {}) => command(action, { ...values, id: account.id })
@@ -22,7 +24,7 @@ export function AccountCard({ account, active, selected, busy, command, showMode
     {account.login && <div className="cx-login" role="status"><strong>{account.login.method === 'device' ? '在官方页面输入设备码' : '在浏览器中完成授权'}</strong>
       {account.login.code && <div className="cx-device-code"><code>{account.login.code}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(account.login!.code!).catch(() => undefined) }}>复制</button></div>}
       <a className="cx-primary cx-open" href={account.login.url} target="_blank" rel="noopener noreferrer">打开 OpenAI 登录页 ↗</a>
-      <p>{account.login.method === 'device' ? '首次使用可在 ChatGPT 安全设置中开启设备码登录。' : '浏览器登录需要能访问 FnDSH 主机的 localhost 回调；远程访问建议使用设备码。'}</p>
+      <p>{account.login.method === 'device' ? '首次使用可在 ChatGPT 安全设置中开启设备码登录。' : '浏览器登录需要能访问 DSH 主机的 localhost 回调；远程访问建议使用设备码。'}</p>
       <button onClick={() => void run('cancel')} disabled={busy}>取消登录</button></div>}
     <div className="cx-actions">{account.status === 'signed-in' ? <>
       <button className={active ? '' : 'cx-primary'} disabled={busy || active} onClick={() => void run('select')}>{active ? '正在使用' : '设为当前账号'}</button>
@@ -36,6 +38,7 @@ export function AccountCard({ account, active, selected, busy, command, showMode
     </>}
       <button className="cx-delete" onClick={() => setRemoving(true)} disabled={busy}>删除</button>
     </div>
+    {account.status === 'signed-in' && <AccountUsage id={account.id} state={usage} busy={busy} command={command} />}
     {removing && <div className="cx-remove" role="alertdialog" aria-label="删除账号确认"><p>删除「{account.label}」及其保存在本机的登录状态？</p><div className="cx-actions"><button className="cx-danger" disabled={busy} onClick={() => void run('remove')}>确认删除</button><button onClick={() => setRemoving(false)} disabled={busy}>保留账号</button></div></div>}
   </article>
 }

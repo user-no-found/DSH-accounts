@@ -1,10 +1,7 @@
 /** Validate and paginate the official catalog without substituting a model list. */
 import type { CodexModel } from '../shared/contracts.js'
 import type { Rpc } from './rpc.js'
-export function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('官方 Codex 返回数据格式无效')
-  return value as Record<string, unknown>
-}
+import { object } from './protocol-values.js'
 export function parseModels(value: unknown): { models: CodexModel[]; cursor: string | null } {
   const page = object(value)
   if (!Array.isArray(page.data) || !(page.nextCursor === null || page.nextCursor === undefined || typeof page.nextCursor === 'string')) throw new Error('Codex 模型目录格式无效')

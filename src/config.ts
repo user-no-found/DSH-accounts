@@ -8,6 +8,12 @@ export interface Config {
   loginTimeoutSeconds: number
   maxAccounts: number
   modelCacheSeconds: number
+  accountRefreshSeconds: number
+  deepseekRefreshSeconds: number
+  deepseekTimeoutSeconds: number
+  balanceHistoryDays: number
+  balanceTimezone: string
+  deepseekTopUpUnit: number
   streamIdleTimeoutSeconds: number
   fallbackContextWindow: number
   fallbackMaxOutputTokens: number
@@ -27,11 +33,20 @@ export function resolveConfig(value: unknown): Config {
   if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('codex config.provider: 无效提供方标识')
   const dataDirectory = input.dataDirectory ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'plugins', 'codex')
   if (typeof dataDirectory !== 'string' || !isAbsolute(dataDirectory)) throw new Error('codex config.dataDirectory: 需要绝对路径')
-  return { provider, dataDirectory: resolve(dataDirectory),
+  const balanceTimezone = input.balanceTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (typeof balanceTimezone !== 'string' || !balanceTimezone) throw new Error('codex config.balanceTimezone: 需要 IANA 时区')
+  try { new Intl.DateTimeFormat('en', { timeZone: balanceTimezone }).format() }
+  catch { throw new Error('codex config.balanceTimezone: 无效时区') }
+  return { provider, dataDirectory: resolve(dataDirectory), balanceTimezone,
     rpcTimeoutSeconds: number('rpcTimeoutSeconds', 45, 1, 300),
     loginTimeoutSeconds: number('loginTimeoutSeconds', 900, 60, 3600),
     maxAccounts: number('maxAccounts', 20, 1, 100),
     modelCacheSeconds: number('modelCacheSeconds', 300, 0, 86400),
+    accountRefreshSeconds: number('accountRefreshSeconds', 300, 30, 86400),
+    deepseekRefreshSeconds: number('deepseekRefreshSeconds', 3600, 60, 86400),
+    deepseekTimeoutSeconds: number('deepseekTimeoutSeconds', 20, 1, 120),
+    balanceHistoryDays: number('balanceHistoryDays', 90, 1, 3660),
+    deepseekTopUpUnit: number('deepseekTopUpUnit', 10, 1, 1000000),
     streamIdleTimeoutSeconds: number('streamIdleTimeoutSeconds', 180, 5, 3600),
     fallbackContextWindow: number('fallbackContextWindow', 262144, 1024, 10000000),
     fallbackMaxOutputTokens: number('fallbackMaxOutputTokens', 32768, 1, 1000000),

@@ -1,7 +1,7 @@
 /** Submit editable per-model intent; the Host checks capabilities and owns persistence. */
 import { useEffect, useState } from 'react'
 import type { CodexModel, ModelPreference, ModelSettings } from '../shared/contracts.js'
-import type { Command } from './card.js'
+import type { Command } from './commands.js'
 
 export function ModelOptions({ accountId, model, preference, busy, command }: {
   accountId: string; model: CodexModel; preference: ModelPreference | undefined; busy: boolean; command: Command

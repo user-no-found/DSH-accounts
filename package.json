@@ -1,9 +1,9 @@
 {
   "name": "@fndsh/dsh-codex",
-  "version": "0.2.2",
-  "description": "FnDSH 原生 Codex 登录、多账号管理与模型接入",
+  "version": "0.3.3",
+  "description": "DSH 账号与余额：Codex 官方账号、用量额度与重置卡，DeepSeek API 余额",
   "type": "module",
-  "engines": { "node": ">=24.18.0 <25", "dsh": "0.2.1-rc.2" },
+  "engines": { "node": ">=24.18.0 <25" },
   "packageManager": "pnpm@11.28.5",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -14,8 +14,8 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json"
   },
-  "files": ["lib/", "cordis.patch.yml", "locale/", "icon.svg"],
-  "icon": "./icon.svg",
+  "files": ["lib/", "cordis.patch.yml", "locale/", "icon.svg", "icon.png"],
+  "icon": "./icon.png",
   "repository": { "type": "git", "url": "https://github.com/user-no-found/DSH-codex.git" },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -26,10 +26,13 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.0.5",
-    "@deepseek-ai/dsh-attachment": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-client-connection": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-attachment": "*",
+    "@deepseek-ai/dsh-client-connection": "*",
+    "@deepseek-ai/dsh-credentials": "*",
+    "@deepseek-ai/dsh-launch-environment": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-llm-pi-ai": "*",
+    "@deepseek-ai/dsh-settings": "*",
     "@earendil-works/pi-ai": "1.1.0"
   },
   "dependencies": {
@@ -38,16 +41,22 @@
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-attachment": { "optional": true },
     "@deepseek-ai/dsh-client-connection": { "optional": true },
+    "@deepseek-ai/dsh-credentials": { "optional": true },
+    "@deepseek-ai/dsh-launch-environment": { "optional": true },
     "@deepseek-ai/dsh-llm": { "optional": true },
     "@deepseek-ai/dsh-llm-pi-ai": { "optional": true },
+    "@deepseek-ai/dsh-settings": { "optional": true },
     "@earendil-works/pi-ai": { "optional": true }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.5",
     "@deepseek-ai/dsh-attachment": "0.2.1-rc.2",
     "@deepseek-ai/dsh-client-connection": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-credentials": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-launch-environment": "0.2.1-rc.2",
     "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
     "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-settings": "0.2.1-rc.2",
     "@earendil-works/pi-ai": "1.1.0",
     "@fndsh/build-config": "file:vendor/fndsh-build-config-0.1.0.tgz",
     "@types/node": "^24.0.0",

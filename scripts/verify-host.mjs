@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { verifyModelSettings } from './verify-model-settings.mjs'
+import { verifyBalances } from './verify-balances.mjs'
+import { verifyCaching } from './verify-caching.mjs'
 
 const { values } = parseArgs({ options: { fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' }, pnpm: { type: 'string' }, archive: { type: 'string' } } })
 if (!values.fndsh || !values.playwright || !values.chromium || !values.pnpm) throw new Error('需要 --fndsh、--playwright、--chromium、--pnpm 的本机路径')
@@ -77,7 +79,7 @@ try {
     await signIn.getByRole('button', { name: '关闭', exact: true }).click()
     await signIn.waitFor({ state: 'hidden' })
   }
-  await page.getByRole('button', { name: 'Codex 账号', exact: true }).click({ timeout: 60000 })
+  await page.getByRole('button', { name: '账号与余额', exact: true }).click({ timeout: 60000 })
   await page.getByRole('heading', { name: '准备好连接了吗？' }).waitFor()
   assert.ok(await page.locator('.fndsh-codex').evaluate(element => element.getBoundingClientRect().right <= innerWidth + 1), '桌面面板超出宿主视口')
   await page.getByRole('textbox', { name: '账号名称', exact: true }).fill('隔离测试账号')
@@ -112,7 +114,7 @@ try {
   assert.equal(enabled.application, 'applied', JSON.stringify(enabled))
   const retained = await page.evaluate(async () => (await fetch('api/fndsh-codex/accounts')).json())
   assert.equal(retained.accounts[0].label, '本机测试账号')
-  await page.getByRole('button', { name: 'Codex 账号', exact: true }).click()
+  await page.getByRole('button', { name: '账号与余额', exact: true }).click()
   await page.getByRole('article', { name: '本机测试账号', exact: true }).getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await page.getByRole('heading', { name: '准备好连接了吗？' }).waitFor()
@@ -128,7 +130,7 @@ try {
       login: { loginId: 'fixture', method: 'device', url: 'https://auth.openai.com/codex/device', code: 'TEST-ONLY', expiresAt: Date.now() + 60000 } },
   ] }
   await page.route('**/api/fndsh-codex/accounts', route => route.fulfill({ json: fixture }))
-  await page.getByRole('button', { name: '↻ 刷新', exact: true }).click()
+  await page.getByRole('button', { name: '↻ 刷新全部账号', exact: true }).click()
   await page.getByRole('heading', { name: '隔离测试模型', exact: true }).waitFor()
   await page.getByText('TEST-ONLY', { exact: true }).waitFor()
   assert.ok(await page.locator('.fndsh-codex').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
@@ -138,6 +140,8 @@ try {
   assert.deepEqual(errors, [])
   console.log('Synthetic signed-in/catalog/device-code UI states passed; no live authorization used')
   await page.unroute('**/api/fndsh-codex/accounts')
+  await verifyCaching({ app, page, manifest, account: retained.accounts[0] })
+  await verifyBalances({ app, page, manifest, account: retained.accounts[0], artifacts, theme })
   await page.setViewportSize({ width: 430, height: 1500 })
   await verifyModelSettings({ app, page, manifest, account: retained.accounts[0], temporary, artifacts, theme })
   assert.deepEqual(errors, [])

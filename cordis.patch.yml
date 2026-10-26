@@ -7,6 +7,11 @@
         loginTimeoutSeconds: 900
         maxAccounts: 20
         modelCacheSeconds: 300
+        accountRefreshSeconds: 300
+        deepseekRefreshSeconds: 3600
+        deepseekTimeoutSeconds: 20
+        balanceHistoryDays: 90
+        deepseekTopUpUnit: 10
         streamIdleTimeoutSeconds: 180
         fallbackContextWindow: 262144
         fallbackMaxOutputTokens: 32768

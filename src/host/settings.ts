@@ -2,8 +2,8 @@
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { CodexModel, ModelPreference, ModelSettings } from '../shared/contracts.js'
-import { object } from './catalog.js'
-import { accountId } from './store.js'
+import { object } from './protocol-values.js'
+import { accountId } from './private-files.js'
 
 export const defaults = (): ModelSettings => ({ reasoningEffort: 'default', serviceTier: 'default', reasoningSummary: 'auto' })
 function parse(value: unknown): ModelSettings {

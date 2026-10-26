@@ -1,7 +1,7 @@
 /** Translate account-owned choices through pi-ai's public payload hook. */
 import { LlmError, ReasoningEffortId, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import type { CodexModel, ModelSettings } from '../shared/contracts.js'
-import { object } from './catalog.js'
+import { object } from './protocol-values.js'
 import { defaults, validateSettings } from './settings.js'
 import type { AccountCapture } from './accounts.js'
 

@@ -16,6 +16,9 @@ export class FakeRpc {
   closed = false
   refreshes = 0
   loginId = null
+  plan = 'plus'
+  serverPlan = 'plus'
+  resetOutcomes = new Map()
   constructor(home) { this.home = home }
   onNotification(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   notify(method, params) { for (const listener of this.listeners) listener(method, params) }
@@ -35,8 +38,19 @@ export class FakeRpc {
         this.loginId = crypto.randomUUID()
         return { type: params.type, loginId: this.loginId, verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'TEST-ONLY', authUrl: 'https://auth.openai.com/oauth/authorize?state=fixture' }
       case 'account/read':
-        if (this.signedIn && params.refreshToken) { this.refreshes++; await this.persist() }
-        return { account: this.signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid', planType: 'plus' } : null }
+        if (this.signedIn && params.refreshToken) { this.refreshes++; this.plan = this.serverPlan; await this.persist() }
+        return { account: this.signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid', planType: this.plan } : null }
+      case 'account/rateLimits/read': return { rateLimits: { limitId: 'codex', planType: this.serverPlan,
+        primary: { usedPercent: 30, windowDurationMins: 300, resetsAt: 2000000000 },
+        secondary: { usedPercent: 65, windowDurationMins: 10080, resetsAt: 2000500000 },
+        credits: { hasCredits: false, unlimited: false, balance: '0' } },
+        rateLimitResetCredits: { availableCount: this.resetOutcomes.size ? 0 : 1, credits: this.resetOutcomes.size ? [] : [{
+          id: 'card-' + this.home.split('/').at(-1), status: 'available', resetType: 'codexRateLimits', grantedAt: 1700000000, expiresAt: null,
+        }] } }
+      case 'account/usage/read': return { summary: { lifetimeTokens: 1200, peakDailyTokens: null, currentStreakDays: 1, longestStreakDays: null }, dailyUsageBuckets: [{ startDate: '2026-10-25', tokens: 1200 }] }
+      case 'account/rateLimitResetCredit/consume':
+        if (this.resetOutcomes.has(params.idempotencyKey)) return { outcome: 'alreadyRedeemed' }
+        this.resetOutcomes.set(params.idempotencyKey, 'reset'); return { outcome: 'reset' }
       case 'model/list': return { data: [model], nextCursor: null }
       case 'account/login/cancel':
         this.notify('account/login/completed', { loginId: this.loginId, success: false }); return {}

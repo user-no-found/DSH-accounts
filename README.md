@@ -1,39 +1,59 @@
-# @fndsh/dsh-codex
+# 账号与余额
 
-在 FnDSH 原生侧栏管理多个 ChatGPT/Codex 账号，并将当前账号的模型接入原生模型选择器。支持的 Harness 版本由 `package.json` 的 `engines.dsh` 定义。
+在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-codex`，数据目录与原生模型路由不随界面名称改变。
 
-登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 FnDSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
+登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 DSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
 
 ## 登录与使用
 
-1. 在 FnDSH 插件页安装 `.tgz` 归档，启用后打开侧栏「Codex 账号」。
+1. 在 DSH 插件页安装 `.tgz` 归档，启用后打开侧栏「账号与余额」，选择 Codex。
 2. 输入账号名称并添加账号，点击「设备码登录」，在 OpenAI 官方页面完成授权。首次使用可能需要在 ChatGPT 安全设置中开启设备码登录。
 3. 授权成功后首个账号自动成为当前账号；其他账号通过「设为当前账号」切换。
-4. 在 FnDSH 会话的原生模型选择器中选择 `Codex · 账号名称` 及模型。插件不会修改现有会话的模型或默认提供方。
+4. 在 DSH 会话的原生模型选择器中选择 `Codex · 账号名称` 及模型。插件不会修改现有会话的模型或默认提供方。
 
-也可选择「浏览器登录」。官方回调位于运行 FnDSH 主机的 localhost；浏览器在另一台电脑时应使用设备码，或由用户自行建立官方文档说明的 SSH 回调转发。
+也可选择「浏览器登录」。官方回调位于运行 DSH 主机的 localhost；浏览器在另一台电脑时应使用设备码，或由用户自行建立官方文档说明的 SSH 回调转发。
 
 账号可重命名、刷新状态、同步模型、退出及删除。退出和删除会中止该账号正在进行的请求；删除还会移除该账号的插件专属本地目录。手动切换只影响后续请求，已经准备的请求始终保持原账号。不会因请求失败自动切换到其他账号。
 
 模型标识、名称、可见性和思考强度来自官方 `model/list`，会处理分页并在切换账号后重新使用该账号的目录。官方客户端可能使用缓存目录；出现在列表中不代表当前账号一定获准调用。原生选择器按官方目录提供思考强度，包括当前目录新增的档位；`none` 映射为“关闭思考”。账号的真实可用性仍以官方请求结果为准。
 
+## Codex 用量与重置卡
+
+账号卡显示官方额度窗口的剩余百分比、重置时间、积分余额和活动统计。窗口时长以官方返回为准；无数据时显示未提供，不根据本机 Token 推算订阅剩余额度。手动刷新会要求官方客户端刷新登录令牌，并分别查询套餐、额度和模型目录；单项查询失败不清空其他成功信息，上次额度结果会标记为查询失败。
+
+“使用重置卡”显示确认框，由当前账号的官方客户端消费可用卡；同一次失败重试沿用幂等标识。官方没有返回卡或卡不可用时不执行重置。额度与活动通过 `account/rateLimits/read`、`account/usage/read` 读取，不触发模型推理。
+
+账号基本信息和模型目录直接读取本机保存的数据。额度和活动快照保存在数据目录的 `official-status.json`，仅包含前端可见结果与查询时间，不保存令牌；重启后先显示上次成功数据，后台按查询周期更新。额度与活动分别更新，较慢的一项不会阻止另一项显示；查询失败保留上次结果，退出或删除账号会清理该账号的额度缓存。重置卡操作始终先在线核实，不以缓存作为可用凭据。
+
+切换页面时复用插件生命周期内的内存快照，首次读取完成前显示“读取中”。轮询等待上一请求结束后再计时，页面隐藏时暂停，恢复可见时读取；后台额度查询不占用认证与模型请求队列。官方查询周期保持可配置，普通页面轮询只读取 DSH 快照。
+
+## DeepSeek 余额与收支
+
+选择 DeepSeek，自动读取 DSH 模型配置中已启用的官方 DeepSeek API，无需在插件里再次添加 Key。名称、凭据和端点跟随 DSH 配置，支持官方 DeepSeek 提供方和指向 `https://api.deepseek.com` 的自定义 API 提供方；第三方转发端点不会用于查询官方余额。新增、改名、更换 Key 或删除配置会在下次页面读取或后台轮询时更新。
+
+每个 Key 显示其所属账号的充值余额、赠金与总余额；相同 Key 的多个提供方合并显示。同一账号的不同 Key 共享钱包，不能把这些卡的金额相加作为总资产。默认每小时自动查询，也可手动刷新；查询失败保留上次成功金额及其时间。更换 Key 单独建立余额基线，重新接入同一个 Key 沿用已有记录。
+
+今日收支由成功余额快照推算：充值钱包净增加时，向上取 `deepseekTopUpUnit`（默认 10）的倍数作为充值金额，再用充值与余额净变化推算区间花费；赠金变化单列。例如充值钱包净增加 99.70，推算充值 100、期间花费 0.30。两次查询间的收支无法完全还原，充值后净余额仍下降、赠金到期等情况可能产生偏差；这些值标为推算，不等同官方账单。
+
+区间按查询结束日期归集，跨日区间有明确标识。首次查询建立基线，不补造接入前的今日花费；当日没有可计算区间时显示开始记录。币种分别计算，不换汇。余额查询仅访问官方 `/user/balance`，不会调用收费模型。
+
 ## 模型请求设置
 
 在账号页选择账号，展开模型卡片的“请求设置”。设置按账号和模型单独保存，后端按该账号目录校验；不接受未提供的模型、强度或加速档位。
 
-- **默认思考强度**：默认跟随官方 `defaultReasoningEffort`，也可选择模型提供的 `none/minimal/low/medium/high/xhigh/max/ultra` 等档位；不硬编码模型名称或完整档位枚举。`none` 在 FnDSH 原生参数中表示为 `off`，请求中仍传官方 `none`。会话手动选择的强度优先于这里保存的默认值。
+- **默认思考强度**：默认跟随官方 `defaultReasoningEffort`，也可选择模型提供的 `none/minimal/low/medium/high/xhigh/max/ultra` 等档位；不硬编码模型名称或完整档位枚举。`none` 在 DSH 原生参数中表示为 `off`，请求中仍传官方 `none`。会话手动选择的强度优先于这里保存的默认值。
 - **速度档位**：默认显式使用标准档 `service_tier=default`，不会自动采用目录中的加速默认档。仅提供当前模型 `serviceTiers` 中的加速选项；Fast 对应请求值 `priority`。加速可能增加额度消耗，实际支持由模型与账号权限决定，目录不代替在线授权。
 - **思考摘要**：自动、简洁、详细、不返回摘要。不返回摘要会按官方客户端行为省略请求中的 `reasoning.summary`，不会关闭模型思考；关闭思考时不发送摘要参数。摘要是模型公开返回的总结，不代表内部完整思维过程。
 
 保存后作用于后续请求；已准备的请求保持原账号与设置快照。若目录更新后原有选择不再可用，请同步模型并重新保存，插件会明确报错，不会悄悄降档或切账号。请求通过公开 `PiAiAdapter` 和 SDK `onPayload` 接口传递参数，消息、工具、图片、流式结果、归因和 Token 转换仍由 SDK 负责。
 
-图标取自[官方 Codex 文档页](https://developers.openai.com/codex)发布的 OpenAI/Codex 品牌图形，保留原始图形路径，外围透明；插件列表使用中灰色标识，网页侧栏和账号页跟随宿主深浅主题着色。侧栏显示为 20px，与资源面板图标协调；各处共用随包的 `icon.svg`，运行时无需联网获取图片。
+“账号与余额”的侧栏和插件列表使用用户提供的蓝色钱包头像，原始透明 PNG 位于 `assets/accounts-original.png`；发布资源 `icon.png` 为 256×256 透明 PNG，以满足宿主图标不超过 256 KiB 的限制，保持图形与配色，不随主题反色。Codex 分类内的提供方标识使用随包的 OpenAI SVG（`icon.svg`），跟随 DSH 深浅主题。所有图形均随包交付，运行时无需联网获取图片。
 
 ## 登录数据
 
 每个账号使用独立 `CODEX_HOME`，不会读取或覆盖用户已有 `~/.codex` 登录、配置或会话。子进程不继承 OpenAI/Codex 凭据环境变量。密码由用户直接输入官方网页，插件不收集密码。
 
-默认数据目录为 `$DSH_HOME/plugins/codex`，没有 `DSH_HOME` 时为 `~/.dsh/plugins/codex`。`accounts.json` 保存名称、邮箱、套餐、选择状态和目录，`model-settings.json` 单独保存请求偏好；各账号 UUID 子目录由官方客户端持久化 `auth.json`。目录权限为 `0700`，插件元数据和读取的凭据文件为 `0600`。这些文件属于登录凭据，应保留在可信 FnDSH 主机，不纳入 Git。多个 profile 默认共享该主机目录；需要分开时为各 profile 配置不同 `dataDirectory`。
+默认数据目录为 `$DSH_HOME/plugins/codex`，没有 `DSH_HOME` 时为 `~/.dsh/plugins/codex`。`accounts.json` 保存名称、邮箱、套餐、选择状态和目录，`model-settings.json` 单独保存请求偏好；各账号 UUID 子目录由官方客户端持久化 `auth.json`。DeepSeek 元数据与余额快照位于 `deepseek/balances.json`，只保存 Key 指纹和掩码；真实 Key 由 DSH 凭据服务管理，插件不复制保存，也不返回前端或错误日志。目录权限为 `0700`，插件元数据和读取的凭据文件为 `0600`。这些文件应保留在可信 DSH 主机，不纳入 Git。多个 profile 默认共享该主机目录；需要分开时为各 profile 配置不同 `dataDirectory`。
 
 账号 API 通过宿主认证的 `connection.fetch` 提供，拒绝跨 Origin 的写操作。Token 只在后端交给传输适配器，不返回浏览器；登录链接和设备码只在当前登录尝试中显示，不保存至元数据或日志。关闭插件会结束其管理的官方进程和登录尝试，保留已完成登录的账号供下次启用使用。
 
@@ -53,7 +73,7 @@ corepack pnpm pack --pack-destination output
 
 ## 安装与配置
 
-在 FnDSH 插件页安装 `output/` 中的 `.tgz`。使用可访问的 Git 仓库时，也可安装锁定提交的 Git spec。已构建压缩包不需要在 NAS 上运行 TypeScript 编译。
+在 DSH 插件页安装 `output/` 中的 `.tgz`。使用可访问的 Git 仓库时，也可安装锁定提交的 Git spec。已构建压缩包不需要在 NAS 上运行 TypeScript 编译。
 
 在当前 profile 的 `cordis.patch.yml` 中覆盖配置：
 
@@ -68,12 +88,20 @@ corepack pnpm pack --pack-destination output
     loginTimeoutSeconds: 900
     maxAccounts: 20
     modelCacheSeconds: 300
+    accountRefreshSeconds: 300
+    deepseekRefreshSeconds: 3600
+    deepseekTimeoutSeconds: 20
+    balanceHistoryDays: 90
+    deepseekTopUpUnit: 10
+    # balanceTimezone: Asia/Shanghai  # 默认使用主机时区
     streamIdleTimeoutSeconds: 180
     fallbackContextWindow: 262144
     fallbackMaxOutputTokens: 32768
 ```
 
 配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，登录超时 60–3600 秒，账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。
+
+Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；`balanceTimezone` 决定今日收支日期，默认使用主机 IANA 时区；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
 
 图片预算同样可覆盖：`maxRequestImageBytes` 默认 20971520（整次请求）、`requestImagePixelBudget` 默认 4194304（单图总像素）、`requestImageMaxBytes` 默认 1048576（单图编码目标），单位除像素外均为字节。
 
@@ -88,9 +116,9 @@ corepack pnpm pack --pack-destination output
 ## 隔离宿主验证
 
 ```bash
-corepack pnpm verify:host --fndsh /path/to/FnDSH \
+corepack pnpm verify:host --fndsh /path/to/DSH \
   --playwright /path/to/playwright/package.json --chromium /path/to/chrome \
   --pnpm /absolute/path/to/pnpm.mjs --archive /absolute/path/to/fndsh-dsh-codex-VERSION.tgz
 ```
 
-验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 FnDSH。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。
+验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。

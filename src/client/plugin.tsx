@@ -1,9 +1,10 @@
-/** Register a theme-aware global panel in the native FnDSH sidebar. */
+/** Register a theme-aware global panel in the native DSH sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ComponentType } from 'react'
 import { AccountsPage } from './page.js'
 import styleText from './style.css'
-import { SidebarCodexIcon } from './icon.js'
+import { SidebarAccountsIcon } from './icon.js'
+import { clearSnapshots } from './snapshots.js'
 interface Client extends Context {
   slots: {
     inject(name: 'main' | 'sidebar.panellist', setup: () => () => void): void
@@ -12,11 +13,12 @@ interface Client extends Context {
 }
 export const inject = ['slots']
 export function apply(ctx: Client): void {
+  ctx.effect(() => () => clearSnapshots())
   ctx.effect(() => {
     const style = document.createElement('style'); style.textContent = styleText; document.head.append(style)
     return () => style.remove()
   })
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'fndsh-codex' }, AccountsPage))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'fndsh-codex', order: -9,
-    label: () => 'Codex 账号' }, SidebarCodexIcon))
+    label: () => '账号与余额' }, SidebarAccountsIcon))
 }
