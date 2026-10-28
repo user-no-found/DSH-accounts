@@ -93,7 +93,6 @@ corepack pnpm pack --pack-destination output
     deepseekTimeoutSeconds: 20
     balanceHistoryDays: 90
     deepseekTopUpUnit: 10
-    # balanceTimezone: Asia/Shanghai  # 默认使用主机时区
     streamIdleTimeoutSeconds: 180
     fallbackContextWindow: 262144
     fallbackMaxOutputTokens: 32768
@@ -101,7 +100,7 @@ corepack pnpm pack --pack-destination output
 
 配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，登录超时 60–3600 秒，账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。
 
-Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；`balanceTimezone` 决定今日收支日期，默认使用主机 IANA 时区；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
+Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；今日收支日期和所有额度/重置/更新时间统一使用东八区（`Asia/Shanghai`），`balanceTimezone` 不再作为独立配置；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
 
 图片预算同样可覆盖：`maxRequestImageBytes` 默认 20971520（整次请求）、`requestImagePixelBudget` 默认 4194304（单图总像素）、`requestImageMaxBytes` 默认 1048576（单图编码目标），单位除像素外均为字节。
 

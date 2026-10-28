@@ -59,6 +59,7 @@
     "@deepseek-ai/dsh-settings": "0.2.1-rc.2",
     "@earendil-works/pi-ai": "1.1.0",
     "@fndsh/build-config": "file:vendor/fndsh-build-config-0.1.0.tgz",
+    "@fndsh/time": "file:vendor/fndsh-time-0.1.0.tgz",
     "@types/node": "^24.0.0",
     "typescript": "6.0.3",
     "@types/react": "18.3.31",

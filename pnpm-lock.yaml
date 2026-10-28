@@ -42,6 +42,9 @@ importers:
       '@fndsh/build-config':
         specifier: file:vendor/fndsh-build-config-0.1.0.tgz
         version: file:vendor/fndsh-build-config-0.1.0.tgz
+      '@fndsh/time':
+        specifier: file:vendor/fndsh-time-0.1.0.tgz
+        version: file:vendor/fndsh-time-0.1.0.tgz
       '@modelcontextprotocol/sdk':
         specifier: 1.25.2
         version: 1.25.2(hono@4.13.13)(zod@4.4.3)
@@ -513,6 +516,11 @@ packages:
   '@fndsh/build-config@file:vendor/fndsh-build-config-0.1.0.tgz':
     resolution: {integrity: sha512-b4ZgN65/WCrqQWAP3bwu8Wq30eel9qinZTMwMsgsdLTd7jbiD41gG6FqwAKUckeU9r+EC4YzfO3SBLecNsRdKw==, tarball: file:vendor/fndsh-build-config-0.1.0.tgz}
     version: 0.1.0
+
+  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz':
+    resolution: {integrity: sha512-JzhOBUBJD7j/k1m0sFVs1nd1KnFYqUzQfKzDyg9+nDvN+R+QzxYV3U+L9AnDLyF42QdQbG5mKnnyvs5ZiZjmiw==, tarball: file:vendor/fndsh-time-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.18.0 <25'}
 
   '@google/genai@2.21.0':
     resolution: {integrity: sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q==}
@@ -1789,6 +1797,8 @@ snapshots:
   '@eslint-community/regexpp@4.12.2': {}
 
   '@fndsh/build-config@file:vendor/fndsh-build-config-0.1.0.tgz': {}
+
+  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz': {}
 
   '@google/genai@2.21.0(@modelcontextprotocol/sdk@1.25.2(hono@4.13.13)(zod@4.4.3))':
     dependencies:

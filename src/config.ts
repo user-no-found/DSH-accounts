@@ -1,5 +1,6 @@
 /** Validate profile-owned deployment settings once at the Host boundary. */
 import { homedir } from 'node:os'
+import { TIME_ZONE } from './shared/time.js'
 import { isAbsolute, join, resolve } from 'node:path'
 export interface Config {
   provider: string
@@ -33,11 +34,7 @@ export function resolveConfig(value: unknown): Config {
   if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('codex config.provider: 无效提供方标识')
   const dataDirectory = input.dataDirectory ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'plugins', 'codex')
   if (typeof dataDirectory !== 'string' || !isAbsolute(dataDirectory)) throw new Error('codex config.dataDirectory: 需要绝对路径')
-  const balanceTimezone = input.balanceTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-  if (typeof balanceTimezone !== 'string' || !balanceTimezone) throw new Error('codex config.balanceTimezone: 需要 IANA 时区')
-  try { new Intl.DateTimeFormat('en', { timeZone: balanceTimezone }).format() }
-  catch { throw new Error('codex config.balanceTimezone: 无效时区') }
-  return { provider, dataDirectory: resolve(dataDirectory), balanceTimezone,
+  return { provider, dataDirectory: resolve(dataDirectory), balanceTimezone: TIME_ZONE,
     rpcTimeoutSeconds: number('rpcTimeoutSeconds', 45, 1, 300),
     loginTimeoutSeconds: number('loginTimeoutSeconds', 900, 60, 3600),
     maxAccounts: number('maxAccounts', 20, 1, 100),

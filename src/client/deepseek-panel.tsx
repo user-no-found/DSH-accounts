@@ -1,4 +1,5 @@
 /** Display balances for official DeepSeek APIs already configured in DSH. */
+import { formatDateTime, formatTime } from '../shared/time.js'
 import type { DeepSeekKeyView, DeepSeekSnapshot } from '../shared/deepseek.js'
 import type { Command } from './commands.js'
 import { useSnapshot } from './snapshots.js'
@@ -24,12 +25,12 @@ function KeyCard({ entry, busy, command }: { entry: DeepSeekKeyView; busy: boole
         <div><span>今日充值</span><strong className="cx-income">＋{money(wallet.topUp, wallet.currency)}</strong></div>
         {Number(wallet.grantIncrease) > 0 && <div><span>赠金增加</span><strong>{money(wallet.grantIncrease, wallet.currency)}</strong></div>}
       </div>) : <p>开始记录余额，下一次成功查询后计算收支。</p>}
-      <p className="cx-footnote">按查询间隔归集到结束日期 · {entry.today.timezone}{entry.today.observedSince ? ` · 从 ${new Date(entry.today.observedSince).toLocaleString()} 开始观察` : ''}</p>
+      <p className="cx-footnote">按查询间隔归集到结束日期 · {entry.today.timezone}{entry.today.observedSince ? ` · 从 ${formatDateTime(entry.today.observedSince)} 开始观察` : ''}</p>
     </section>
-    <p className="cx-footnote">{entry.updatedAt ? `成功更新于 ${new Date(entry.updatedAt).toLocaleString()}` : '尚无成功查询'}{entry.available === false ? ' · 官方返回：余额不足以供 API 调用' : ''}</p>
+    <p className="cx-footnote">{entry.updatedAt ? `成功更新于 ${formatDateTime(entry.updatedAt)}` : '尚无成功查询'}{entry.available === false ? ' · 官方返回：余额不足以供 API 调用' : ''}</p>
     <div className="cx-actions"><button disabled={busy} onClick={() => void command('refresh', { id: entry.id })}>刷新余额</button></div>
     <details className="cx-activity"><summary>今日余额变化明细</summary>{entry.today.changes.length ? [...entry.today.changes].reverse().map((change, index) => <div className="cx-balance-change" key={`${change.at}-${change.currency}-${index}`}>
-      <span>{new Date(change.at).toLocaleTimeString()} {change.crossesDay ? '· 跨日区间' : ''}</span>
+      <span>{formatTime(change.at)} {change.crossesDay ? '· 跨日区间' : ''}</span>
       <p>{money(change.previous, change.currency)} → {money(change.current, change.currency)}</p>
       <p>推算花费 {money(change.spent, change.currency)}{Number(change.topUp) > 0 ? ` · 充值 ${money(change.topUp, change.currency)}` : ''}{Number(change.grantIncrease) > 0 ? ` · 赠金增加 ${money(change.grantIncrease, change.currency)}` : ''}</p>
     </div>) : <p>暂时没有可计算的余额变化</p>}</details>

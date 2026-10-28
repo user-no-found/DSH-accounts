@@ -1,9 +1,10 @@
 /** Render official subscription windows, activity and explicitly confirmed reset actions. */
+import { formatDateTime, formatTime } from '../shared/time.js'
 import { useState } from 'react'
 import type { CodexAccountStatus, LimitWindow } from '../shared/account-status.js'
 import type { Command } from './commands.js'
 
-const time = (seconds: number | null) => seconds === null ? '官方未提供重置时间' : new Date(seconds * 1000).toLocaleString()
+const time = (seconds: number | null) => seconds === null ? '官方未提供重置时间' : formatDateTime(seconds * 1000)
 const count = (value: number | null | undefined) => value == null ? '未提供' : new Intl.NumberFormat().format(value)
 function windowLabel(value: LimitWindow, index: number): string {
   const minutes = value.durationMinutes
@@ -26,7 +27,7 @@ export function AccountUsage({ id, state, busy, command }: {
   }
   const outcome = state?.reset?.outcome
   return <section className="cx-usage" aria-label="官方用量与额度">
-    <div className="cx-section-title"><h3>官方用量与额度</h3><span>{limits?.updatedAt ? `更新于 ${new Date(limits.updatedAt).toLocaleTimeString()}` : '等待官方查询'}</span></div>
+    <div className="cx-section-title"><h3>官方用量与额度</h3><span>{limits?.updatedAt ? `更新于 ${formatTime(limits.updatedAt)}` : '等待官方查询'}</span></div>
     {(limits?.cached || limits?.refreshing) && <p className="cx-footnote" role="status">{limits.refreshing ? '正在后台更新' : '上次保存的结果'}{limits.value ? ' · 当前显示上次成功数据' : ''}</p>}
     {limits?.status === 'failed' && <p className="cx-notice" role="status">{limits.error}</p>}
     {limits?.value ? limits.value.buckets.map(bucket => <div className="cx-limit-bucket" key={bucket.id}>
