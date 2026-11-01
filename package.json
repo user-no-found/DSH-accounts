@@ -1,6 +1,6 @@
 {
   "name": "@fndsh/dsh-accounts",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "DSH 账号与余额：Codex 官方账号、用量额度与重置卡，DeepSeek API 余额",
   "type": "module",
   "engines": { "node": ">=24.18.0 <25" },

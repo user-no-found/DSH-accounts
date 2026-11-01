@@ -32,7 +32,7 @@ export function resolveConfig(value: unknown): Config {
   }
   const provider = input.provider ?? 'codex'
   if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('codex config.provider: 无效提供方标识')
-  const dataDirectory = input.dataDirectory ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'plugins', 'codex')
+  const dataDirectory = input.dataDirectory ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'plugins', 'accounts')
   if (typeof dataDirectory !== 'string' || !isAbsolute(dataDirectory)) throw new Error('codex config.dataDirectory: 需要绝对路径')
   return { provider, dataDirectory: resolve(dataDirectory), balanceTimezone: TIME_ZONE,
     rpcTimeoutSeconds: number('rpcTimeoutSeconds', 45, 1, 300),

@@ -1,6 +1,6 @@
 # 账号与余额
 
-在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-accounts`；数据目录仍为 `$DSH_HOME/plugins/codex`，与原生模型路由一样不随包名改变。
+在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-accounts`；数据目录默认在 `$DSH_HOME/plugins/accounts`，与原生模型路由一样可单独配置。
 
 登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 DSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
 
@@ -53,7 +53,7 @@
 
 每个账号使用独立 `CODEX_HOME`，不会读取或覆盖用户已有 `~/.codex` 登录、配置或会话。子进程不继承 OpenAI/Codex 凭据环境变量。密码由用户直接输入官方网页，插件不收集密码。
 
-默认数据目录为 `$DSH_HOME/plugins/codex`，没有 `DSH_HOME` 时为 `~/.dsh/plugins/codex`。`accounts.json` 保存名称、邮箱、套餐、选择状态和目录，`model-settings.json` 单独保存请求偏好；各账号 UUID 子目录由官方客户端持久化 `auth.json`。DeepSeek 元数据与余额快照位于 `deepseek/balances.json`，只保存 Key 指纹和掩码；真实 Key 由 DSH 凭据服务管理，插件不复制保存，也不返回前端或错误日志。目录权限为 `0700`，插件元数据和读取的凭据文件为 `0600`。这些文件应保留在可信 DSH 主机，不纳入 Git。多个 profile 默认共享该主机目录；需要分开时为各 profile 配置不同 `dataDirectory`。
+默认数据目录为 `$DSH_HOME/plugins/accounts`，没有 `DSH_HOME` 时为 `~/.dsh/plugins/accounts`。`accounts.json` 保存名称、邮箱、套餐、选择状态和目录，`model-settings.json` 单独保存请求偏好；各账号 UUID 子目录由官方客户端持久化 `auth.json`。DeepSeek 元数据与余额快照位于 `deepseek/balances.json`，只保存 Key 指纹和掩码；真实 Key 由 DSH 凭据服务管理，插件不复制保存，也不返回前端或错误日志。目录权限为 `0700`，插件元数据和读取的凭据文件为 `0600`。这些文件应保留在可信 DSH 主机，不纳入 Git。多个 profile 默认共享该主机目录；需要分开时为各 profile 配置不同 `dataDirectory`。
 
 账号 API 通过宿主认证的 `connection.fetch` 提供，拒绝跨 Origin 的写操作。Token 只在后端交给传输适配器，不返回浏览器；登录链接和设备码只在当前登录尝试中显示，不保存至元数据或日志。关闭插件会结束其管理的官方进程和登录尝试，保留已完成登录的账号供下次启用使用。
 
@@ -83,7 +83,7 @@ corepack pnpm pack --pack-destination output
   config:
     provider: codex
     # 可选：绝对路径，默认位于当前 DSH_HOME 内
-    # dataDirectory: /path/to/private/codex-accounts
+    # dataDirectory: /path/to/private/dsh-accounts
     rpcTimeoutSeconds: 45
     loginTimeoutSeconds: 900
     maxAccounts: 20

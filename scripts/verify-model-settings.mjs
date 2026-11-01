@@ -24,7 +24,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   } finally { dispose() }
   const disabled = await app.ctx.pluginManager.setBundleEnabled(manifest.name, false)
   assert.equal(disabled.application, 'applied')
-  const file = join(process.env.DSH_HOME, 'plugins/codex/accounts.json')
+  const file = join(process.env.DSH_HOME, 'plugins/accounts/accounts.json')
   const registry = JSON.parse(readFileSync(file, 'utf8'))
   registry.accounts = [{ ...account, label: '请求设置隔离验证 · 非真实登录', email: 'fixture@example.invalid', plan: 'plus',
     status: 'signed-in', login: null, models: catalog }]
@@ -65,7 +65,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   await page.screenshot({ path: join(artifacts, 'codex-settings-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1550, height: 1200 })
   await page.screenshot({ path: join(artifacts, 'codex-settings.png'), fullPage: true })
-  const restored = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'plugins/codex/model-settings.json'), 'utf8'))
+  const restored = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'plugins/accounts/model-settings.json'), 'utf8'))
   assert.equal(restored.settings[0].reasoningEffort, 'none')
   await page.getByRole('button', { name: '插件', exact: true }).click()
   await page.getByText('已安装插件', { exact: true }).waitFor()
