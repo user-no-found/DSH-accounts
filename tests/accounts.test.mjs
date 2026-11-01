@@ -110,7 +110,7 @@ test('pending login cancellation closes official process and ignores stale compl
 test('API enforces backend validation, Origin, content type, size and secret-free snapshots', async t => {
   const { manager, rpcs } = await setup(t, { maxAccounts: 1 })
   const id = await signedIn(manager, rpcs)
-  const call = (body, headers = {}) => accountApi(manager, new Request('http://localhost/api/fndsh-codex/accounts', {
+  const call = (body, headers = {}) => accountApi(manager, new Request('http://localhost/api/fndsh-accounts/accounts', {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
   }))
   assert.equal((await call({ action: 'select', id: '../escape' })).status, 400)
@@ -119,10 +119,10 @@ test('API enforces backend validation, Origin, content type, size and secret-fre
   assert.equal((await call({ action: 'remove', id }, { origin: 'https://evil.invalid' })).status, 403)
   assert.equal((await call({ action: 'remove', id }, { 'content-type': 'text/plain' })).status, 415)
   assert.equal((await call({ action: 'create', label: 'x'.repeat(5000) })).status, 413)
-  const response = await accountApi(manager, new Request('http://localhost/api/fndsh-codex/accounts'))
+  const response = await accountApi(manager, new Request('http://localhost/api/fndsh-accounts/accounts'))
   const text = await response.text(); assert.ok(!text.includes('access_token')); assert.ok(!text.includes('synthetic-refresh'))
   assert.equal(JSON.parse(text).accounts[0].id, id); assert.equal(response.headers.get('cache-control'), 'no-store')
-  const bridged = new Request('http://dsh.internal/api/fndsh-codex/accounts', {
+  const bridged = new Request('http://dsh.internal/api/fndsh-accounts/accounts', {
     method: 'POST', headers: { host: '127.0.0.1:3456', origin: 'https://127.0.0.1:3456', 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'rename', id, label: '可信 Host 测试' }),
   })
@@ -167,7 +167,7 @@ test('model settings are account-scoped, validated, persisted privately and capt
 })
 test('settings API preserves validation and authenticated same-origin boundaries', async t => {
   const { manager, rpcs } = await setup(t), id = await signedIn(manager, rpcs)
-  const call = (settings, origin = 'http://localhost') => accountApi(manager, new Request('http://localhost/api/fndsh-codex/accounts', {
+  const call = (settings, origin = 'http://localhost') => accountApi(manager, new Request('http://localhost/api/fndsh-accounts/accounts', {
     method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ action: 'settings', id, model: 'fixture-model', settings }),
   }))
   const settings = { reasoningEffort: 'none', serviceTier: 'priority', reasoningSummary: 'none' }

@@ -1,6 +1,6 @@
 - insert:
-    - id: fndsh-codex
-      name: '@fndsh/dsh-codex'
+    - id: fndsh-accounts
+      name: '@fndsh/dsh-accounts'
       config:
         provider: codex
         rpcTimeoutSeconds: 45

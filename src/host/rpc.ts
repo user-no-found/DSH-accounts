@@ -43,7 +43,7 @@ export class CodexRpc implements Rpc {
     this.exited = new Promise(resolve => this.child.once('close', () => {
       this.fail(new Error('Codex 进程已退出')); resolve()
     }))
-    this.ready = this.send('initialize', { clientInfo: { name: 'fndsh-codex', title: 'FnDSH Codex', version }, capabilities: {} })
+    this.ready = this.send('initialize', { clientInfo: { name: 'fndsh-accounts', title: 'FnDSH Accounts', version }, capabilities: {} })
       .then(() => { this.write({ method: 'initialized', params: {} }) })
     void this.ready.catch(() => undefined)
   }

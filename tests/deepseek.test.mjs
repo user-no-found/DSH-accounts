@@ -75,14 +75,14 @@ test('automatic cache, concurrent refresh and failed queries preserve genuine ob
 })
 test('balance mutations permit only refresh while retaining Origin and ID boundaries', async t => {
   const { manager } = await setup(t)
-  const call = (body, origin = 'http://localhost') => deepseekApi(manager, new Request('http://dsh.internal/api/fndsh-codex/deepseek', {
+  const call = (body, origin = 'http://localhost') => deepseekApi(manager, new Request('http://dsh.internal/api/fndsh-accounts/deepseek', {
     method: 'POST', headers: { host: 'localhost', origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
   }))
   assert.equal((await call({ action: 'create', label: '测试', apiKey: secret }, 'https://other.invalid')).status, 403)
   assert.equal((await call({ action: 'refresh', id: '../escape' })).status, 400)
   for (const action of ['create', 'rename', 'remove']) assert.equal((await call({ action, label: '测试', apiKey: secret })).status, 400)
   assert.equal((await call({ action: 'refresh-all' })).status, 200)
-  const response = await deepseekApi(manager, new Request('http://localhost/api/fndsh-codex/deepseek'))
+  const response = await deepseekApi(manager, new Request('http://localhost/api/fndsh-accounts/deepseek'))
   assert.ok(!(await response.text()).includes(secret)); assert.equal(response.headers.get('cache-control'), 'no-store')
 })
 test('key changes isolate histories and reattaching a Key preserves its baseline and old private files', async t => {

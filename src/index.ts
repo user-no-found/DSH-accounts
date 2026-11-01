@@ -10,7 +10,7 @@ import { accountApi } from './host/api.js'
 import { DeepSeekManager } from './host/deepseek.js'
 import { deepseekApi } from './host/deepseek-api.js'
 import { deepseekSources } from './host/deepseek-sources.js'
-export const name = 'fndsh-codex'
+export const name = 'fndsh-accounts'
 export const inject = ['connection', 'llm']
 export async function apply(ctx: Context, input: unknown): Promise<void> {
   const config = resolveConfig(input)
@@ -21,8 +21,8 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   await deepseek.open()
   ctx.effect(() => () => deepseek.close())
   ctx.llm.registerAdapter([config.provider], new CodexAdapter(config, manager, ctx))
-  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-codex/accounts', methods: ['GET', 'POST'], requestBody: 'buffered',
+  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-accounts/accounts', methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: request => accountApi(manager, request) }))
-  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-codex/deepseek', methods: ['GET', 'POST'], requestBody: 'buffered',
+  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-accounts/deepseek', methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: request => deepseekApi(deepseek, request) }))
 }

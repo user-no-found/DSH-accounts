@@ -12,7 +12,7 @@ function parse(value: unknown): Snapshot {
   return value as Snapshot
 }
 export function CodexPanel() {
-  const { snapshot, error, busy, command: send } = useSnapshot('api/fndsh-codex/accounts', parse, 2500)
+  const { snapshot, error, busy, command: send } = useSnapshot('api/fndsh-accounts/accounts', parse, 2500)
   const [name, setName] = useState(''), [selected, setSelected] = useState<string | null>(null)
   const command: Command = async (action, values = {}) => {
     const success = await send(action, values)

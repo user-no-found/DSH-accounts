@@ -42,7 +42,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   const summary = entry.getByRole('combobox', { name: '隔离测试模型 思考摘要' })
   await effort.selectOption('ultra'); await tier.selectOption('priority'); await summary.selectOption('detailed')
   const save = async () => {
-    const [response] = await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/fndsh-codex/accounts') && response.request().method() === 'POST'),
+    const [response] = await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/fndsh-accounts/accounts') && response.request().method() === 'POST'),
       entry.getByRole('button', { name: '保存请求设置', exact: true }).click()])
     assert.equal(response.status(), 200, await response.text())
     return (await response.json()).settings[0]
@@ -61,7 +61,7 @@ export async function verifyModelSettings({ app, page, manifest, account, tempor
   assert.ok(await page.locator('.cx-brand img').evaluate(image => image.complete && image.naturalWidth > 0))
   const sidebarIcon = page.locator('.cx-accounts-icon')
   assert.ok(await sidebarIcon.evaluate(image => image.complete && image.naturalWidth > 0 && getComputedStyle(image).filter === 'none'))
-  assert.ok(await page.locator('.fndsh-codex').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+  assert.ok(await page.locator('.fndsh-accounts').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
   await page.screenshot({ path: join(artifacts, 'codex-settings-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1550, height: 1200 })
   await page.screenshot({ path: join(artifacts, 'codex-settings.png'), fullPage: true })

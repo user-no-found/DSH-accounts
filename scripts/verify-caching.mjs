@@ -13,7 +13,7 @@ export async function verifyCaching({ app, page, manifest, account }) {
     pending--
     await route.fulfill({ json: fixture }).catch(() => undefined)
   }
-  await page.route('**/api/fndsh-codex/accounts', routeHandler)
+  await page.route('**/api/fndsh-accounts/accounts', routeHandler)
   try {
     assert.equal((await app.ctx.pluginManager.setBundleEnabled(manifest.name, false)).application, 'applied')
     assert.equal((await app.ctx.pluginManager.setBundleEnabled(manifest.name, true)).application, 'applied')
@@ -40,6 +40,6 @@ export async function verifyCaching({ app, page, manifest, account }) {
     console.log('Delayed 3.4-second GET accepted; maximum concurrent GETs=1; cached tab return and plugin lifecycle invalidation passed')
   } finally {
     releases.splice(0).forEach(resolve => resolve())
-    await page.unroute('**/api/fndsh-codex/accounts', routeHandler)
+    await page.unroute('**/api/fndsh-accounts/accounts', routeHandler)
   }
 }

@@ -35,7 +35,7 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
     await card.getByRole('button', { name: '刷新余额', exact: true }).click()
     await card.getByText('¥0.30', { exact: true }).waitFor()
     await card.getByText('＋¥100.00', { exact: true }).waitFor()
-    const snapshot = await page.evaluate(async () => (await fetch('api/fndsh-codex/deepseek')).json())
+    const snapshot = await page.evaluate(async () => (await fetch('api/fndsh-accounts/deepseek')).json())
     assert.ok(!JSON.stringify(snapshot).includes(key))
     assert.equal(snapshot.keys.length, 1, 'native and custom routes with the same Key share one card')
     assert.equal(snapshot.keys[0].sources.length, 2)
@@ -47,7 +47,7 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
     await theme(false)
     await page.screenshot({ path: join(artifacts, 'accounts-deepseek-light.png'), fullPage: true })
     await page.setViewportSize({ width: 430, height: 1200 })
-    assert.ok(await page.locator('.fndsh-codex').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+    assert.ok(await page.locator('.fndsh-accounts').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
     await page.screenshot({ path: join(artifacts, 'accounts-deepseek-mobile.png'), fullPage: true })
     const previous = snapshot.keys[0].id, originalCalls = balanceCalls
     await app.ctx.settings.update('llm-pi-ai', { providers: { 'balance-fixture': { displayName: 'DSH API 改名验证' } } })
@@ -59,7 +59,7 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
     assert.equal(balanceCalls, originalCalls, 'reading and renaming configuration must retain the hourly cache')
     await app.ctx.settings.update('llm-pi-ai', { providers: { 'balance-fixture': { baseURL: 'https://proxy.example.invalid/v1' } } })
     await app.ctx.credentials.unset('DSH_BALANCE_FIXTURE_KEY')
-    const readBalance = () => page.evaluate(async () => (await fetch('api/fndsh-codex/deepseek')).json())
+    const readBalance = () => page.evaluate(async () => (await fetch('api/fndsh-accounts/deepseek')).json())
     assert.equal((await readBalance()).keys.length, 0, 'removed credentials and third-party routes are not queried')
     await app.ctx.credentials.set('DSH_BALANCE_FIXTURE_KEY', key)
     await app.ctx.settings.update('llm-pi-ai', { providers: { 'balance-fixture': profile } })
@@ -72,7 +72,7 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
     const rotated = await readBalance()
     assert.notEqual(rotated.keys[0].id, previous)
     assert.equal(rotated.keys[0].today.wallets.length, 0, 'changing the DSH Key creates a separate baseline')
-    const refreshed = await page.evaluate(async () => (await fetch('api/fndsh-codex/deepseek', { method: 'POST',
+    const refreshed = await page.evaluate(async () => (await fetch('api/fndsh-accounts/deepseek', { method: 'POST',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'refresh-all' }) })).json())
     assert.equal(refreshed.keys[0].wallets[0].total, '500.00')
     assert.ok(refreshed.keys[0].history.every(sample => sample.wallets[0].total === '500.00'))
@@ -91,7 +91,7 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
       activeAccountId: id, provider: 'codex', codexVersion: 'synthetic', settings: [], usage: { [id]: status.get(id) } }
     const resets = [], intents = []
     let failFirst = true
-    await page.route('**/api/fndsh-codex/accounts', async route => {
+    await page.route('**/api/fndsh-accounts/accounts', async route => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON()
         if (body.action === 'reset-quota') {
@@ -117,10 +117,10 @@ export async function verifyBalances({ app, page, manifest, account, artifacts, 
     assert.ok(/^[0-9a-f-]{36}$/.test(intents[0]))
     await page.setViewportSize({ width: 1550, height: 1200 })
     await page.screenshot({ path: join(artifacts, 'accounts-codex-quotas.png'), fullPage: true })
-    await page.unroute('**/api/fndsh-codex/accounts')
+    await page.unroute('**/api/fndsh-accounts/accounts')
     console.log('Official-shaped quota/reset UX and DSH-configured DeepSeek API discovery, deduplication, live rename/removal, persistence, inferred spending and themes/mobile passed with synthetic data')
   } finally {
     globalThis.fetch = originalFetch
-    await page.unroute('**/api/fndsh-codex/accounts')
+    await page.unroute('**/api/fndsh-accounts/accounts')
   }
 }

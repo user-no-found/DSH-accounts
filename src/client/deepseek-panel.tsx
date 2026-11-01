@@ -41,7 +41,7 @@ function readSnapshot(value: unknown): DeepSeekSnapshot {
   return value as DeepSeekSnapshot
 }
 export function DeepSeekPanel() {
-  const { snapshot, error, busy, command } = useSnapshot('api/fndsh-codex/deepseek', readSnapshot, 10000)
+  const { snapshot, error, busy, command } = useSnapshot('api/fndsh-accounts/deepseek', readSnapshot, 10000)
   return <section className="cx-deepseek-panel">
     <header className="cx-header"><div><h2>DeepSeek</h2><p>读取 DSH 已配置的官方 DeepSeek API，查询所属账号的总余额。</p></div><button disabled={busy} onClick={() => void command('refresh-all')}>↻ 刷新全部余额</button></header>
     <p className="cx-footnote">每 {snapshot ? snapshot.refreshSeconds / 3600 : 1} 小时自动刷新，也可手动刷新。充值按 {snapshot?.topUpUnit ?? 10} 的倍数识别，收支为余额变化推算。同一 DeepSeek 账号下的多个 Key 共用余额。</p>

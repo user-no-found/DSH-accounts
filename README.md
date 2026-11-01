@@ -1,6 +1,6 @@
 # 账号与余额
 
-在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-codex`，数据目录与原生模型路由不随界面名称改变。
+在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-accounts`；数据目录仍为 `$DSH_HOME/plugins/codex`，与原生模型路由一样不随包名改变。
 
 登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 DSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
 
@@ -78,8 +78,8 @@ corepack pnpm pack --pack-destination output
 在当前 profile 的 `cordis.patch.yml` 中覆盖配置：
 
 ```yaml
-- id: fndsh-codex
-  name: '@fndsh/dsh-codex'
+- id: fndsh-accounts
+  name: '@fndsh/dsh-accounts'
   config:
     provider: codex
     # 可选：绝对路径，默认位于当前 DSH_HOME 内
@@ -117,7 +117,7 @@ Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek
 ```bash
 corepack pnpm verify:host --fndsh /path/to/DSH \
   --playwright /path/to/playwright/package.json --chromium /path/to/chrome \
-  --pnpm /absolute/path/to/pnpm.mjs --archive /absolute/path/to/fndsh-dsh-codex-VERSION.tgz
+  --pnpm /absolute/path/to/pnpm.mjs --archive /absolute/path/to/fndsh-dsh-accounts-VERSION.tgz
 ```
 
 验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。

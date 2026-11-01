@@ -18,7 +18,7 @@ export function apply(ctx: Client): void {
     const style = document.createElement('style'); style.textContent = styleText; document.head.append(style)
     return () => style.remove()
   })
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'fndsh-codex' }, AccountsPage))
-  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'fndsh-codex', order: -9,
+  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'fndsh-accounts' }, AccountsPage))
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'fndsh-accounts', order: -9,
     label: () => '账号与余额' }, SidebarAccountsIcon))
 }
