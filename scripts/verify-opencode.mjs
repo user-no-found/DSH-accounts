@@ -13,7 +13,7 @@ const fixture = () => {
     { id: pendingID, label: '待授权账号', email: null, orgName: null, status: 'pending', error: null, createdAt: now,
       login: { userCode: 'TEST-ONLY', url: 'https://opencode.ai/console/device?user_code=TEST-ONLY',
         expiresAt: now + 60_000 } },
-  ], activeAccountId: id, provider, modelsError: null, models: [
+  ], activeAccountId: id, provider, modelsState: 'ready', modelsError: null, models: [
     { id: 'fixture-go', name: '隔离 Go 模型', description: '仅验证界面，不代表订阅模型', api: 'openai-completions',
       baseUrl: 'https://opencode.ai/inference/go/openai/v1', input: ['text', 'image'], efforts: ['none', 'low', 'high'],
       defaultEffort: null, contextWindow: 1_000_000, maxTokens: 131_072,

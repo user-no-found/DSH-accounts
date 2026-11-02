@@ -67,11 +67,14 @@ export interface OpenCodeUsageView {
   cached?: boolean
 }
 /** Safe account state plus the shared public catalog and per-account official usage. */
+export type OpenCodeModelsState = 'signed-out' | 'loading' | 'ready' | 'failed'
 export interface OpenCodeSnapshot {
   accounts: OpenCodeAccountView[]
   activeAccountId: string | null
   provider: string
+  /** Models the signed-in workspace can use, derived from its official Console config. */
   models: OpenCodeModel[]
+  modelsState: OpenCodeModelsState
   modelsError: string | null
   usage: Record<string, OpenCodeUsageView>
 }

@@ -41,11 +41,11 @@
 
 选择「OpenCode」，添加账号后使用「设备码登录」：插件向 OpenCode Console 请求官方设备码，你在 `opencode.ai/console/device` 授权，插件轮询完成登录并绑定当前 workspace。登录授权保存在 DSH 凭据服务，账号卡片只显示名称、邮箱、workspace 与登录状态。
 
-模型来自 OpenCode 官方 Go 目录 `GET https://opencode.ai/inference/go/v1/models`，按模型自身协议访问官方网关 `https://opencode.ai/inference/go`，请求携带官方要求的 `x-opencode-session` 与 Harness 身份 UA。登录后模型以 `OpenCode Go · <账号名称>` 出现在 DSH 原生模型选择器；`opencodeProvider` 默认 `opencode-go-account`，与本插件的 Codex 路由以及 profile 中已有的 `llm-pi-ai` provider 相互独立。
+可用模型来自登录账号的 OpenCode Console 配置（`GET {console}/api/v2/config`，带账号凭据与 workspace），并与官方目录 `GET https://opencode.ai/inference/go/v1/models` 交叉得到协议、上下文与思考档位；未登录或账号没有 Go 权限时不显示模型。Console 的 `provider.use` 策略与模型 `disabled` 标记会被遵循。推理按模型自身协议访问官方网关 `https://opencode.ai/inference/go`，请求携带官方要求的 `x-opencode-session` 与 Harness 身份 UA。登录后模型以 `OpenCode Go · <账号名称>` 出现在 DSH 原生模型选择器；`opencodeProvider` 默认 `opencode-go-account`，与本插件的 Codex 路由以及 profile 中已有的 `llm-pi-ai` provider 相互独立。
 
 额度面板显示 OpenCode Go 的 5 小时/每周/每月三个官方窗口（已用百分比、剩余、限流状态与重置时间），以及 Console 的月度预算（已花/上限、覆盖模型）。查询失败保留上次成功结果；官方把未订阅 Go 或没有预算的 workspace 视为无对应数据。
 
-免费档模型仅允许 OpenCode 官方客户端调用，第三方 harness 会收到 403；默认不显示这些模型，可用 `opencodeIncludeFreeModels` 打开。模型目录、协议、上下文、思考档位与价格均以官方返回为准，不硬编码模型或额度。
+免费档模型仅允许 OpenCode 官方客户端调用，第三方 harness 会收到 403；即使账号配置列出也默认过滤，可用 `opencodeIncludeFreeModels` 打开。协议、上下文、思考档位与价格均以官方目录为准；可用范围以账号 Console 配置为准，不硬编码模型或额度。
 
 ## 模型请求设置
 

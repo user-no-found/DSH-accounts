@@ -21,14 +21,17 @@ test('OpenCode settings validate provider identity, server URL, client id and bo
 })
 test('device sign-in stores the official grant privately and exposes only safe quota views', async t => {
   const { manager, secrets } = await managerFixture(t)
-  await until(() => manager.snapshot().models.length > 0)
+  assert.equal(manager.snapshot().modelsState, 'signed-out')
+  assert.deepEqual(manager.snapshot().models, [])
   await manager.create('测试订阅')
   const [account] = manager.snapshot().accounts
   await manager.login(account.id)
   assert.equal(manager.snapshot().accounts[0].status, 'pending')
   assert.equal(manager.snapshot().accounts[0].login.userCode, 'ABCD-EFGH')
-  await until(() => manager.snapshot().accounts[0].status === 'signed-in' && manager.snapshot().usage[account.id].status === 'ready')
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in' && manager.snapshot().usage[account.id].status === 'ready'
+    && manager.snapshot().modelsState === 'ready')
   const snapshot = manager.snapshot()
+  assert.deepEqual(snapshot.models.map(model => model.id), ['fixture-chat', 'fixture-claude'])
   assert.equal(snapshot.activeAccountId, account.id)
   assert.equal(snapshot.accounts[0].email, 'fixture@example.invalid')
   assert.equal(snapshot.accounts[0].orgName, 'Fixture Workspace')
@@ -44,6 +47,8 @@ test('device sign-in stores the official grant privately and exposes only safe q
   assert.equal(manager.snapshot().activeAccountId, null)
   assert.equal(secrets.records.size, 0)
   assert.equal(manager.snapshot().usage[account.id].status, 'unavailable')
+  assert.equal(manager.snapshot().modelsState, 'signed-out')
+  assert.deepEqual(manager.snapshot().models, [])
 })
 test('expiring grants rotate through the official refresh grant without losing the account', async t => {
   let now = Date.now(), refreshed = 0

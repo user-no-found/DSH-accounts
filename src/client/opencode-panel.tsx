@@ -66,8 +66,8 @@ export function OpenCodePanel() {
     </section><aside className="cx-catalog"><div className="cx-section-title"><h2>官方模型目录</h2><span>{snapshot?.models.length ?? 0}</span></div>
       {snapshot?.modelsError && <p className="cx-notice" role="status">{snapshot.modelsError}</p>}
       {snapshot?.models.length ? <div className="cx-model-list">{snapshot.models.map(model => <ModelCard key={model.id} model={model} />)}</div>
-        : <div className="cx-empty"><span className="cx-empty-icon">◇</span><h3>{snapshot ? '同步官方目录' : '读取中'}</h3><p>模型、上下文与思考档位来自 OpenCode 官方 /inference/go/v1/models。</p></div>}
-      <p className="cx-footnote">模型清单与协议由 OpenCode 官方网关提供；免费模型仅限 OpenCode 官方客户端，默认不在此列出。</p>
+        : <div className="cx-empty"><span className="cx-empty-icon">◇</span><h3>{snapshot?.modelsState === 'failed' ? '无法读取可用模型' : snapshot?.modelsState === 'loading' ? '读取账号可用模型…' : snapshot?.activeAccountId ? '当前账号没有可用的 Go 模型' : '登录后获取可用模型'}</h3><p>{snapshot?.modelsState === 'loading' ? '正在读取 OpenCode Console 账号配置。' : '可用模型由登录账号的 OpenCode Console 配置决定，未登录不显示。'}</p></div>}
+      <p className="cx-footnote">可用模型来自登录账号的 OpenCode Console 配置，并与官方 Go 目录交叉得到上下文与思考档位；免费模型默认不在此列出。</p>
     </aside></div>
     <footer className="cx-footer"><span>登录通过 OpenCode Console 设备码完成，凭据保存在 DSH 凭据服务</span><span>推理请求直接发往 OpenCode 官方 Go 网关</span></footer>
     {busy && <div className="cx-working" role="status">正在处理 OpenCode 操作…</div>}

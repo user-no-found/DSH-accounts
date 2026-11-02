@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Config } from '../../config.js'
 import type { OpenCodeAccountView, OpenCodeLoginView, OpenCodeModel, OpenCodeSnapshot } from '../../shared/opencode.js'
 import { accountId, label } from '../private-files.js'
+import { availableGoModels, fetchAccountProviders, OpenCodeConfigError } from './account-config.js'
 import { fetchCatalog } from './catalog.js'
 import type { Request } from './http.js'
 import { consoleServer, OpenCodeAuthError, refreshTokens, signedIdentity, startDevice, waitForDevice,
@@ -55,6 +56,8 @@ export class OpenCodeManager {
   private readonly logins = new Map<string, ActiveLogin>()
   private readonly refreshing = new Set<string>()
   private readonly lifetimes = new Map<string, AbortController>()
+  private readonly availability = new Map<string, { ids: string[] | null; error: string | null; fetchedAt: number }>()
+  private readonly availabilityTasks = new Map<string, Promise<void>>()
   private timer: ReturnType<typeof setInterval> | undefined
   private closed = false
   constructor(private readonly config: Config, options: OpenCodeManagerOptions) {
@@ -74,6 +77,8 @@ export class OpenCodeManager {
     this.timer = setInterval(() => this.poll(), Math.min(60, this.config.opencodeRefreshSeconds) * 1000)
     this.timer.unref()
     void this.refreshCatalog().catch(() => undefined)
+    const active = this.activeAccount()
+    if (active?.status === 'signed-in') void this.refreshAvailability(active.id).catch(() => undefined)
   }
   poll(): void {
     if (this.closed) return
@@ -95,8 +100,10 @@ export class OpenCodeManager {
       usage[account.id] = this.status.get(account.id)
       return { ...account, login: this.logins.get(account.id)?.view ?? null }
     })
+    const visible = this.visibleModels()
     return { accounts, activeAccountId: current.activeAccountId, provider: this.config.opencodeProvider,
-      models: this.catalog.models, modelsError: this.catalog.error, usage }
+      models: visible.models, modelsState: visible.state,
+      modelsError: visible.error ?? (visible.state === 'ready' ? this.catalog.error : null), usage }
   }
   async create(name: unknown): Promise<void> {
     await this.store.create(name, this.config.maxAccounts)
@@ -145,6 +152,7 @@ export class OpenCodeManager {
       await this.store.update(draft => { draft.activeAccountId ??= id })
       this.changed()
       void this.refreshCatalog(true).catch(() => undefined)
+      await this.refreshAvailability(id, true).catch(() => undefined)
       await this.refreshUsage(id).catch(() => undefined)
     } catch (error) {
       if (!this.logins.has(id)) return
@@ -173,6 +181,8 @@ export class OpenCodeManager {
     this.logins.delete(id)
     try { await this.secrets.delete(id) } catch { throw new Error('无法清除 OpenCode 登录凭据，请重试') }
     this.status.clear(id)
+    this.availability.delete(id)
+    this.availabilityTasks.delete(id)
     this.lifetimes.get(id)?.abort()
     this.lifetimes.delete(id)
     await this.store.edit(id, account => {
@@ -224,6 +234,8 @@ export class OpenCodeManager {
     this.logins.delete(id)
     await this.secrets.delete(id).catch(() => undefined)
     this.status.clear(id)
+    this.availability.delete(id)
+    this.availabilityTasks.delete(id)
     await this.store.edit(id, account => {
       account.status = 'signed-out'; account.email = null; account.orgName = null; account.error = text
     }).catch(() => undefined)
@@ -237,8 +249,10 @@ export class OpenCodeManager {
     if (account.status !== 'signed-in') throw new Error('请先登录该 OpenCode 账号')
     if (this.refreshing.has(id)) return
     this.refreshing.add(id)
-    try { await this.status.refresh(id, () => this.loadUsage(id)) }
-    catch (error) {
+    try {
+      await this.status.refresh(id, () => this.loadUsage(id))
+      await this.refreshAvailability(id).catch(() => undefined)
+    } catch (error) {
       if (error instanceof OpenCodeAuthError && error.kind === 'signed-out') await this.signOut(id, error.message)
     } finally { this.refreshing.delete(id) }
   }
@@ -277,8 +291,57 @@ export class OpenCodeManager {
     return work
   }
   async models(): Promise<OpenCodeModel[]> {
-    await this.refreshCatalog().catch(() => undefined)
-    return this.catalog.models
+    const active = this.activeAccount()
+    if (active?.status === 'signed-in') {
+      await this.refreshCatalog().catch(() => undefined)
+      await this.refreshAvailability(active.id).catch(() => undefined)
+    }
+    return this.visibleModels().models
+  }
+  private async refreshAvailability(id: string, force = false): Promise<void> {
+    const held = this.availabilityTasks.get(id)
+    if (held) return held
+    const current = this.availability.get(id)
+    if (!force && current !== undefined
+      && this.now() - current.fetchedAt < this.config.opencodeModelCacheSeconds * 1000) return
+    let work: Promise<void> | undefined
+    work = (async () => {
+      try {
+        const grant = await this.readGrant(id)
+        const available = availableGoModels(await fetchAccountProviders(this.server, grant.token, grant.orgID, this.request))
+        const error = available.denied ? '当前 OpenCode workspace 策略禁止使用 OpenCode Go'
+          : available.ids !== null && available.ids.length === 0
+            ? '当前 OpenCode 账号在 Console 中没有可用的 Go 模型，请确认订阅与 workspace 策略' : null
+        this.availability.set(id, { ids: available.ids, error, fetchedAt: this.now() })
+        void this.refreshCatalog().catch(() => undefined)
+      } catch (failure) {
+        this.availability.set(id, { ids: [], error: message(failure), fetchedAt: this.now() })
+        if (failure instanceof OpenCodeConfigError && failure.kind === 'signed-out') await this.signOut(id, failure.message)
+        throw failure
+      } finally {
+        if (this.availabilityTasks.get(id) === work) this.availabilityTasks.delete(id)
+      }
+    })()
+    this.availabilityTasks.set(id, work!)
+    this.changed()
+    return work!
+  }
+  private visibleModels(): { models: OpenCodeModel[]; state: 'signed-out' | 'loading' | 'ready' | 'failed'; error: string | null } {
+    const active = this.activeAccount()
+    if (!active || active.status !== 'signed-in') return { models: [], state: 'signed-out', error: null }
+    const entry = this.availability.get(active.id)
+    if (entry === undefined) {
+      void this.refreshAvailability(active.id).catch(() => undefined)
+      return { models: [], state: 'loading', error: null }
+    }
+    if (entry.error !== null) return { models: [], state: 'failed', error: entry.error }
+    if (this.catalog.models.length === 0) {
+      if (this.catalog.error !== null) return { models: [], state: 'failed', error: this.catalog.error }
+      void this.refreshCatalog().catch(() => undefined)
+      return { models: [], state: 'loading', error: null }
+    }
+    const models = entry.ids === null ? this.catalog.models : this.catalog.models.filter(model => entry.ids!.includes(model.id))
+    return { models, state: 'ready', error: null }
   }
   async close(): Promise<void> {
     this.closed = true

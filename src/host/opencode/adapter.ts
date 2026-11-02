@@ -62,6 +62,13 @@ export class OpenCodeAdapter extends LlmAdapter {
     return (await this.accounts.models()).map(model => ({ provider, id: model.id, name: model.name,
       inputModalities: model.input }))
   }
+  private async catalog(): Promise<OpenCodeModel[]> {
+    const models = await this.accounts.models()
+    if (models.length === 0 && this.accounts.snapshot().modelsState === 'failed') {
+      throw new LlmError(this.accounts.snapshot().modelsError ?? 'OpenCode 账号模型目录不可用', 'ACCOUNT_MODELS_UNAVAILABLE')
+    }
+    return models
+  }
   private async capture(signal?: AbortSignal): Promise<BoundCapture> {
     let capture
     try { capture = await this.accounts.capture() }
@@ -78,14 +85,14 @@ export class OpenCodeAdapter extends LlmAdapter {
       resolveAttachments: () => this.ctx?.get('attachments') })
   }
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
-    const capture = await this.capture(signal), catalog = await this.accounts.models()
+    const capture = await this.capture(signal), catalog = await this.catalog()
     const item = catalog.find(value => value.id === model)
     if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'MODEL_NOT_FOUND')
     const info = await this.adapter(capture, catalog).resolveModel(provider, model, signal)
     return describeModel(info, item)
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
-    const capture = await this.capture(signal), catalog = await this.accounts.models()
+    const capture = await this.capture(signal), catalog = await this.catalog()
     const item = catalog.find(value => value.id === model)
     if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'MODEL_NOT_FOUND')
     const bound = await this.adapter(capture, catalog).prepareCall(provider, model, signal)

@@ -51,6 +51,9 @@ export const usagePayload = { usage: {
   rolling: { status: 'ok', percent: 42, resetsAt: '2026-11-02T09:00:00.000Z' },
   weekly: { status: 'ok', percent: 18, resetsAt: '2026-11-05T00:00:00.000Z' },
   monthly: { status: 'rate-limited', percent: 100, resetsAt: '2026-12-01T00:00:00.000Z' } } }
+export const configPayload = { providers: { 'opencode-go': { name: 'OpenCode Go',
+  settings: { baseURL: 'https://opencode.ai/inference/go/openai/v1' },
+  models: { 'fixture-chat': {}, 'fixture-claude': { modelID: 'fixture-claude' } } } }, policies: [] }
 export const budgetsPayload = [{ ruleID: 'rule-fixture', limitDollars: 20, spentDollars: 5, scope: 'each',
   per: 'set', coverage: 'models', models: [{ providerID: 'opencode', modelID: 'fixture-chat', name: 'Fixture Chat' }],
   vendors: [], picked: false, shared: false, resetsAt: '2026-12-01T00:00:00.000Z' }]
@@ -65,6 +68,7 @@ export function officialRoutes(overrides = {}) {
     if (path.endsWith('/api/orgs')) return identityPayload.orgs
     if (path.endsWith('/zen/go/v1/usage')) return overrides.usage ?? usagePayload
     if (path.endsWith('/api/policies/current-budgets')) return overrides.budgets ?? budgetsPayload
+    if (path.endsWith('/api/v2/config')) return overrides.config ?? configPayload
     return json({ error: { error: 'not_found' } }, 404)
   }
   return handler
