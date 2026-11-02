@@ -1,6 +1,7 @@
 /** Validate profile-owned deployment settings once at the Host boundary. */
 import { homedir } from 'node:os'
 import { TIME_ZONE } from './shared/time.js'
+import { consoleServer } from './host/opencode/login.js'
 import { isAbsolute, join, resolve } from 'node:path'
 export interface Config {
   provider: string
@@ -18,22 +19,38 @@ export interface Config {
   streamIdleTimeoutSeconds: number
   fallbackContextWindow: number
   fallbackMaxOutputTokens: number
+  opencodeProvider: string
+  opencodeServer: string
+  opencodeClientId: string
+  opencodeRefreshSeconds: number
+  opencodeModelCacheSeconds: number
+  opencodeIncludeFreeModels: boolean
   maxRequestImageBytes: number
   requestImagePixelBudget: number
   requestImageMaxBytes: number
 }
 export function resolveConfig(value: unknown): Config {
-  if (value !== undefined && (typeof value !== 'object' || value === null || Array.isArray(value))) throw new Error('codex config: 必须为对象')
+  if (value !== undefined && (typeof value !== 'object' || value === null || Array.isArray(value))) throw new Error('账号插件 config: 必须为对象')
   const input = (value ?? {}) as Record<string, unknown>
   const number = (key: string, fallback: number, min: number, max: number): number => {
     const v = input[key] ?? fallback
-    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < min || v > max) throw new Error(`codex config.${key}: 需要 ${min}–${max} 的整数`)
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < min || v > max) throw new Error(`账号插件 config.${key}: 需要 ${min}–${max} 的整数`)
     return v
   }
   const provider = input.provider ?? 'codex'
-  if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('codex config.provider: 无效提供方标识')
+  if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('账号插件 config.provider: 无效提供方标识')
+  const opencodeProvider = input.opencodeProvider ?? 'opencode-go-account'
+  if (typeof opencodeProvider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeProvider)) throw new Error('账号插件 config.opencodeProvider: 无效提供方标识')
+  if (opencodeProvider === provider) throw new Error('账号插件 config.opencodeProvider: 不能与 provider 相同')
+  const opencodeClientId = input.opencodeClientId ?? 'fndsh-accounts'
+  if (typeof opencodeClientId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeClientId)) throw new Error('账号插件 config.opencodeClientId: 无效客户端标识')
+  const includeFree = input.opencodeIncludeFreeModels ?? false
+  if (typeof includeFree !== 'boolean') throw new Error('账号插件 config.opencodeIncludeFreeModels: 需要布尔值')
+  const serverValue = input.opencodeServer ?? 'https://opencode.ai/console'
+  if (typeof serverValue !== 'string') throw new Error('账号插件 config.opencodeServer: 需要字符串')
+  const opencodeServer = consoleServer(serverValue)
   const dataDirectory = input.dataDirectory ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'plugins', 'accounts')
-  if (typeof dataDirectory !== 'string' || !isAbsolute(dataDirectory)) throw new Error('codex config.dataDirectory: 需要绝对路径')
+  if (typeof dataDirectory !== 'string' || !isAbsolute(dataDirectory)) throw new Error('账号插件 config.dataDirectory: 需要绝对路径')
   return { provider, dataDirectory: resolve(dataDirectory), balanceTimezone: TIME_ZONE,
     rpcTimeoutSeconds: number('rpcTimeoutSeconds', 45, 1, 300),
     loginTimeoutSeconds: number('loginTimeoutSeconds', 900, 60, 3600),
@@ -50,5 +67,11 @@ export function resolveConfig(value: unknown): Config {
     maxRequestImageBytes: number('maxRequestImageBytes', 20971520, 1024, 104857600),
     requestImagePixelBudget: number('requestImagePixelBudget', 4194304, 65536, 16777216),
     requestImageMaxBytes: number('requestImageMaxBytes', 1048576, 1024, 20971520),
+    opencodeProvider,
+    opencodeServer,
+    opencodeClientId,
+    opencodeRefreshSeconds: number('opencodeRefreshSeconds', 300, 30, 86400),
+    opencodeModelCacheSeconds: number('opencodeModelCacheSeconds', 3600, 0, 86400),
+    opencodeIncludeFreeModels: includeFree,
   }
 }

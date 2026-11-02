@@ -15,3 +15,9 @@
         streamIdleTimeoutSeconds: 180
         fallbackContextWindow: 262144
         fallbackMaxOutputTokens: 32768
+        opencodeProvider: opencode-go-account
+        opencodeServer: https://opencode.ai/console
+        opencodeClientId: fndsh-accounts
+        opencodeRefreshSeconds: 300
+        opencodeModelCacheSeconds: 3600
+        opencodeIncludeFreeModels: false

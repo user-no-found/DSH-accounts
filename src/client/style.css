@@ -161,3 +161,8 @@ body[data-ds-dark-theme] .cx-codex-icon { filter: brightness(0) invert(1); }
 .cx-model-settings select:disabled { opacity: .5; }
 .cx-model-settings p { font-size: 10px; }
 .cx-settings-actions { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--cx-green); }
+
+.cx-device-code { display: flex; gap: 9px; align-items: center; margin: 11px 0; }
+.cx-device-code code { font-size: 18px; letter-spacing: 2px; font-weight: 600; }
+.cx-budget b { font-variant-numeric: tabular-nums; }
+.cx-opencode-panel .cx-overview .cx-brand { color: var(--cx-accent); }

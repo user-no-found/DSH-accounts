@@ -1,3 +1,6 @@
 {
-  "meta": { "title": "账号与余额", "description": "Codex 官方账号、用量与额度，以及 DeepSeek API 余额。" }
+  "meta": {
+    "title": "账号与余额",
+    "description": "Codex 官方账号、用量与额度，DeepSeek API 余额，以及 OpenCode Go 订阅额度。"
+  }
 }

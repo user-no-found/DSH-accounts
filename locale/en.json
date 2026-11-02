@@ -1,3 +1,6 @@
 {
-  "meta": { "title": "Accounts & Balances", "description": "Official Codex accounts, usage and quotas, and DeepSeek API balances." }
+  "meta": {
+    "title": "Accounts & Balances",
+    "description": "Official Codex accounts, usage and quotas, DeepSeek API balances, and OpenCode Go subscription limits."
+  }
 }

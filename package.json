@@ -1,22 +1,36 @@
 {
   "name": "@fndsh/dsh-accounts",
-  "version": "0.4.1",
-  "description": "DSH 账号与余额：Codex 官方账号、用量额度与重置卡，DeepSeek API 余额",
+  "version": "0.5.0",
+  "description": "DSH 账号与余额：Codex 官方账号与额度、DeepSeek 余额、OpenCode Go 订阅账号与额度",
   "type": "module",
-  "engines": { "node": ">=24.18.0 <25" },
+  "engines": {
+    "node": ">=24.18.0 <25"
+  },
   "packageManager": "pnpm@11.28.5",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
-    ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
     "./package.json": "./package.json",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json"
   },
-  "files": ["lib/", "cordis.patch.yml", "locale/", "icon.svg", "icon.png"],
+  "files": [
+    "lib/",
+    "cordis.patch.yml",
+    "locale/",
+    "icon.svg",
+    "icon.png"
+  ],
   "icon": "./icon.png",
-  "repository": { "type": "git", "url": "https://github.com/user-no-found/DSH-accounts.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/user-no-found/DSH-accounts.git"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
@@ -39,14 +53,30 @@
     "@openai/codex": "0.163.0"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-attachment": { "optional": true },
-    "@deepseek-ai/dsh-client-connection": { "optional": true },
-    "@deepseek-ai/dsh-credentials": { "optional": true },
-    "@deepseek-ai/dsh-launch-environment": { "optional": true },
-    "@deepseek-ai/dsh-llm": { "optional": true },
-    "@deepseek-ai/dsh-llm-pi-ai": { "optional": true },
-    "@deepseek-ai/dsh-settings": { "optional": true },
-    "@earendil-works/pi-ai": { "optional": true }
+    "@deepseek-ai/dsh-attachment": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-client-connection": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-credentials": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-launch-environment": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm-pi-ai": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-settings": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.5",
@@ -68,9 +98,16 @@
     "react": "18.3.1"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web", "inject": [
-      "@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-ui-theme"
-    ] }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
   }
 }

@@ -1,6 +1,6 @@
 # 账号与余额
 
-在 DSH 原生侧栏按 Codex、DeepSeek 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额。包标识为 `@fndsh/dsh-accounts`；数据目录默认在 `$DSH_HOME/plugins/accounts`，与原生模型路由一样可单独配置。
+在 DSH 原生侧栏按 Codex、DeepSeek、OpenCode 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额；OpenCode Go 使用官方设备码登录订阅账号，显示官方额度并把 Go 模型接入原生选择器。包标识为 `@fndsh/dsh-accounts`；数据目录默认在 `$DSH_HOME/plugins/accounts`，与原生模型路由一样可单独配置。
 
 登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 DSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
 
@@ -37,6 +37,16 @@
 
 区间按查询结束日期归集，跨日区间有明确标识。首次查询建立基线，不补造接入前的今日花费；当日没有可计算区间时显示开始记录。币种分别计算，不换汇。余额查询仅访问官方 `/user/balance`，不会调用收费模型。
 
+## OpenCode Go
+
+选择「OpenCode」，添加账号后使用「设备码登录」：插件向 OpenCode Console 请求官方设备码，你在 `opencode.ai/console/device` 授权，插件轮询完成登录并绑定当前 workspace。登录授权保存在 DSH 凭据服务，账号卡片只显示名称、邮箱、workspace 与登录状态。
+
+模型来自 OpenCode 官方 Go 目录 `GET https://opencode.ai/inference/go/v1/models`，按模型自身协议访问官方网关 `https://opencode.ai/inference/go`，请求携带官方要求的 `x-opencode-session` 与 Harness 身份 UA。登录后模型以 `OpenCode Go · <账号名称>` 出现在 DSH 原生模型选择器；`opencodeProvider` 默认 `opencode-go-account`，与本插件的 Codex 路由以及 profile 中已有的 `llm-pi-ai` provider 相互独立。
+
+额度面板显示 OpenCode Go 的 5 小时/每周/每月三个官方窗口（已用百分比、剩余、限流状态与重置时间），以及 Console 的月度预算（已花/上限、覆盖模型）。查询失败保留上次成功结果；官方把未订阅 Go 或没有预算的 workspace 视为无对应数据。
+
+免费档模型仅允许 OpenCode 官方客户端调用，第三方 harness 会收到 403；默认不显示这些模型，可用 `opencodeIncludeFreeModels` 打开。模型目录、协议、上下文、思考档位与价格均以官方返回为准，不硬编码模型或额度。
+
 ## 模型请求设置
 
 在账号页选择账号，展开模型卡片的“请求设置”。设置按账号和模型单独保存，后端按该账号目录校验；不接受未提供的模型、强度或加速档位。
@@ -56,6 +66,8 @@
 默认数据目录为 `$DSH_HOME/plugins/accounts`，没有 `DSH_HOME` 时为 `~/.dsh/plugins/accounts`。`accounts.json` 保存名称、邮箱、套餐、选择状态和目录，`model-settings.json` 单独保存请求偏好；各账号 UUID 子目录由官方客户端持久化 `auth.json`。DeepSeek 元数据与余额快照位于 `deepseek/balances.json`，只保存 Key 指纹和掩码；真实 Key 由 DSH 凭据服务管理，插件不复制保存，也不返回前端或错误日志。目录权限为 `0700`，插件元数据和读取的凭据文件为 `0600`。这些文件应保留在可信 DSH 主机，不纳入 Git。多个 profile 默认共享该主机目录；需要分开时为各 profile 配置不同 `dataDirectory`。
 
 账号 API 通过宿主认证的 `connection.fetch` 提供，拒绝跨 Origin 的写操作。Token 只在后端交给传输适配器，不返回浏览器；登录链接和设备码只在当前登录尝试中显示，不保存至元数据或日志。关闭插件会结束其管理的官方进程和登录尝试，保留已完成登录的账号供下次启用使用。
+
+OpenCode 账号元数据在数据目录的 `opencode/accounts.json`，官方额度缓存为 `opencode/usage.json`；登录授权保存在 DSH 凭据服务的 `dsh-accounts/opencode-*` 记录中，两者都不含令牌。
 
 ## 开发
 
@@ -96,9 +108,15 @@ corepack pnpm pack --pack-destination output
     streamIdleTimeoutSeconds: 180
     fallbackContextWindow: 262144
     fallbackMaxOutputTokens: 32768
+    opencodeProvider: opencode-go-account
+    opencodeServer: https://opencode.ai/console
+    opencodeClientId: fndsh-accounts
+    opencodeRefreshSeconds: 300
+    opencodeModelCacheSeconds: 3600
+    opencodeIncludeFreeModels: false
 ```
 
-配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，登录超时 60–3600 秒，账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。
+配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，登录超时 60–3600 秒，账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。`opencodeProvider` 是本插件为 OpenCode Go 注册的第二个原生路由，`opencodeServer` 与 `opencodeClientId` 定义 Console 地址和设备码客户端标识；`opencodeRefreshSeconds`、`opencodeModelCacheSeconds` 与 `opencodeIncludeFreeModels` 控制额度刷新、模型目录缓存和免费模型。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。
 
 Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；今日收支日期和所有额度/重置/更新时间统一使用东八区（`Asia/Shanghai`），`balanceTimezone` 不再作为独立配置；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
 
@@ -120,4 +138,4 @@ corepack pnpm verify:host --fndsh /path/to/DSH \
   --pnpm /absolute/path/to/pnpm.mjs --archive /absolute/path/to/fndsh-dsh-accounts-VERSION.tgz
 ```
 
-验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。
+验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH；OpenCode 部分用合成账号与路由拦截检查登录卡片、额度窗口和预算渲染，不发起真实 OpenCode 登录或付费推理。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。

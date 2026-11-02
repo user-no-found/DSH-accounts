@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import { verifyModelSettings } from './verify-model-settings.mjs'
 import { verifyBalances } from './verify-balances.mjs'
 import { verifyCaching } from './verify-caching.mjs'
+import { verifyOpenCode } from './verify-opencode.mjs'
 
 const { values } = parseArgs({ options: { fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' }, pnpm: { type: 'string' }, archive: { type: 'string' } } })
 if (!values.fndsh || !values.playwright || !values.chromium || !values.pnpm) throw new Error('需要 --fndsh、--playwright、--chromium、--pnpm 的本机路径')
@@ -71,8 +72,10 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(app.ctx.connection.authenticatedUrl(origin), { waitUntil: 'domcontentloaded' })
   const welcome = page.getByRole('dialog').filter({ hasText: '预览版说明' })
-  await welcome.getByRole('button', { name: '继续', exact: true }).click({ timeout: 30000 })
-  await welcome.waitFor({ state: 'hidden' })
+  if (await welcome.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) {
+    await welcome.getByRole('button', { name: '继续', exact: true }).click({ timeout: 30000 })
+    await welcome.waitFor({ state: 'hidden' })
+  }
   const signIn = page.getByRole('dialog').filter({ hasText: '你的项目和文件保存在本地' })
   await signIn.waitFor({ state: 'visible', timeout: 4000 }).catch(() => undefined)
   if (await signIn.isVisible()) {
@@ -144,6 +147,7 @@ try {
   await verifyBalances({ app, page, manifest, account: retained.accounts[0], artifacts, theme })
   await page.setViewportSize({ width: 430, height: 1500 })
   await verifyModelSettings({ app, page, manifest, account: retained.accounts[0], temporary, artifacts, theme })
+  await verifyOpenCode({ app, page, manifest, artifacts, errors })
   assert.deepEqual(errors, [])
   console.log('No real ChatGPT sign-in, credentials, device codes or paid inference used')
 } catch (error) {
