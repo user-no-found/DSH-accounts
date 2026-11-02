@@ -42,7 +42,7 @@ export function resolveConfig(value: unknown): Config {
   const opencodeProvider = input.opencodeProvider ?? 'opencode-go-account'
   if (typeof opencodeProvider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeProvider)) throw new Error('账号插件 config.opencodeProvider: 无效提供方标识')
   if (opencodeProvider === provider) throw new Error('账号插件 config.opencodeProvider: 不能与 provider 相同')
-  const opencodeClientId = input.opencodeClientId ?? 'fndsh-accounts'
+  const opencodeClientId = input.opencodeClientId ?? 'opencode-cli'
   if (typeof opencodeClientId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeClientId)) throw new Error('账号插件 config.opencodeClientId: 无效客户端标识')
   const includeFree = input.opencodeIncludeFreeModels ?? false
   if (typeof includeFree !== 'boolean') throw new Error('账号插件 config.opencodeIncludeFreeModels: 需要布尔值')

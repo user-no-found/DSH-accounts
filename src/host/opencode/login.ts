@@ -41,8 +41,10 @@ function text(value: unknown, field: string): string {
 function tokens(body: unknown, now: number): OpenCodeTokens {
   const data = object(body)
   const expiresIn = data.expires_in
-  if (typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn) || expiresIn < 1 || expiresIn > 86_400) {
-    throw new Error('OpenCode 登录有效期无效')
+  // Console grants long-lived access tokens; official clients accept any positive seconds value.
+  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || expiresIn <= 0 || expiresIn > 315_360_000) {
+    const shown = typeof expiresIn === 'number' ? String(expiresIn) : typeof expiresIn
+    throw new Error(`OpenCode 登录响应缺少有效的有效期（expires_in=${shown}）`)
   }
   const orgID = data.org_id
   if (orgID !== undefined && orgID !== null && typeof orgID !== 'string') throw new Error('OpenCode workspace 标识无效')
@@ -59,7 +61,10 @@ async function signIn(server: string, request: Request, path: string, body: unkn
 export async function startDevice(server: string, clientId: string, request: Request, now = Date.now): Promise<DeviceAuthorization> {
   const answer = await signIn(server, request, '/auth/device/code',
     { client_id: clientId, supports_org_scope: true })
-  if (answer.status !== 200) throw new OpenCodeAuthError('failed', '无法开始 OpenCode 登录，请检查网络后重试')
+  if (answer.status !== 200) {
+    const code = errorCode(answer.body), tag = tolerant(object(answer.body)._tag)
+    throw new OpenCodeAuthError('failed', `无法开始 OpenCode 登录（HTTP ${answer.status}${code ? ` ${code}` : tag ? ` ${tag}` : ''}）`)
+  }
   const data = object(answer.body)
   const deviceCode = text(data.device_code, '设备码')
   const userCode = text(data.user_code, '用户码')
@@ -89,14 +94,21 @@ export async function waitForDevice(server: string, clientId: string, authorizat
     await sleep(interval, signal)
     const answer = await signIn(server, request, '/auth/device/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       device_code: authorization.deviceCode, client_id: clientId }, signal)
-    if (answer.status === 200 && object(answer.body).access_token !== undefined) return tokens(answer.body, now())
+    const data = object(answer.body), tag = tolerant(data._tag)
+    if (answer.status === 200 && data.access_token !== undefined) return tokens(answer.body, now())
     const code = errorCode(answer.body)
     if (code === 'authorization_pending') continue
     if (code === 'slow_down') { interval += 5000; continue }
     if (code === 'expired_token' || code === 'access_denied') {
       throw new OpenCodeAuthError('failed', code === 'expired_token' ? 'OpenCode 设备码已过期，请重新发起' : 'OpenCode 授权已被拒绝')
     }
-    throw new OpenCodeAuthError('failed', `OpenCode 登录失败${code ? `：${code}` : ''}`)
+    if (tag === 'SsoRequired') {
+      throw new OpenCodeAuthError('failed', 'OpenCode workspace 要求 SSO 登录；请先在浏览器完成 SSO，再重新发起设备码登录')
+    }
+    if (answer.status === 401 || tag === 'Unauthorized') {
+      throw new OpenCodeAuthError('signed-out', 'OpenCode 授权已失效，请重新发起设备登录')
+    }
+    throw new OpenCodeAuthError('failed', `OpenCode 登录失败（HTTP ${answer.status}${code ? ` ${code}` : tag ? ` ${tag}` : ''}）`)
   }
 }
 /** Rotate the refresh token exactly as the official CLI does. */
@@ -105,9 +117,14 @@ export async function refreshTokens(server: string, clientId: string, refresh: s
   const now = options.now ?? Date.now
   const answer = await signIn(server, request, '/auth/device/token',
     { grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }, signal)
-  if (answer.status === 200) return tokens(answer.body, now())
+  const data = object(answer.body), tag = tolerant(data._tag)
+  if (answer.status === 200) {
+    if (data.access_token !== undefined) return tokens(answer.body, now())
+    throw new OpenCodeAuthError('failed', 'OpenCode 刷新响应缺少令牌，请重新登录')
+  }
   if (errorCode(answer.body) === 'invalid_grant') throw new OpenCodeAuthError('signed-out', 'OpenCode 登录已失效，请重新登录')
-  throw new OpenCodeAuthError('failed', '无法刷新 OpenCode 登录，请检查网络后重试')
+  if (answer.status === 401 || tag === 'Unauthorized') throw new OpenCodeAuthError('signed-out', 'OpenCode 登录已失效，请重新登录')
+  throw new OpenCodeAuthError('failed', `无法刷新 OpenCode 登录（HTTP ${answer.status}${tag ? ` ${tag}` : ''}）`)
 }
 /** Read the member identity and the workspace they signed in to. */
 export async function signedIdentity(server: string, access: string, orgID: string | null, request: Request,

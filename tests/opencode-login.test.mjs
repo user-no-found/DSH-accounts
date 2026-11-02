@@ -63,6 +63,20 @@ test('token rotation reports a revoked grant and preserves transport failures se
   const tokens = await refreshTokens(server, 'fndsh-accounts', 'refresh', rotated.request, instant)
   assert.equal(tokens.access, 'access-token-fixture')
 })
+test('long-lived tokens and Console SSO/revocation responses are distinguished', async () => {
+  const longLived = fakeFetch(() => json({ ...tokenPayload, expires_in: 2_592_000 }))
+  const tokens = await waitForDevice(server, 'opencode-cli', authorization(), longLived.request, instant)
+  assert.ok(tokens.expires > Date.now() + 2_500_000_000)
+  const sso = fakeFetch(() => json({ _tag: 'SsoRequired', orgId: 'org', connectionId: 'conn' }, 403))
+  await assert.rejects(waitForDevice(server, 'opencode-cli', authorization(), sso.request, instant), /SSO/)
+  const revoked = fakeFetch(() => json({ _tag: 'Unauthorized' }, 401))
+  await assert.rejects(waitForDevice(server, 'opencode-cli', authorization(), revoked.request, instant),
+    error => error instanceof OpenCodeAuthError && error.kind === 'signed-out')
+  const malformed = fakeFetch(() => json({ access_token: 'a', refresh_token: 'r', expires_in: 'soon' }))
+  await assert.rejects(waitForDevice(server, 'opencode-cli', authorization(), malformed.request, instant), /expires_in=string/)
+  const missing = fakeFetch(() => json({ access_token: 'a', refresh_token: 'r' }))
+  await assert.rejects(waitForDevice(server, 'opencode-cli', authorization(), missing.request, instant), /expires_in=undefined/)
+})
 test('identity selects the workspace the grant belongs to and rejects foreign ones', async () => {
   const { request } = fakeFetch(({ url }) => new URL(url).pathname.endsWith('/api/user')
     ? { id: 'user-fixture', email: 'fixture@example.invalid' }

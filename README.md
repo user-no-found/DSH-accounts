@@ -110,7 +110,7 @@ corepack pnpm pack --pack-destination output
     fallbackMaxOutputTokens: 32768
     opencodeProvider: opencode-go-account
     opencodeServer: https://opencode.ai/console
-    opencodeClientId: fndsh-accounts
+    opencodeClientId: opencode-cli
     opencodeRefreshSeconds: 300
     opencodeModelCacheSeconds: 3600
     opencodeIncludeFreeModels: false
