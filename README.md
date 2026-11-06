@@ -148,3 +148,5 @@ corepack pnpm verify:host --fndsh /path/to/DSH \
 ```
 
 验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH；OpenCode 部分用合成账号与路由拦截检查登录卡片、额度窗口和预算渲染，不发起真实 OpenCode 登录或付费推理。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。
+
+局域网 HTTP 页面不属于安全上下文，`crypto.randomUUID` 不可用；重置卡请求标识改用 `crypto.getRandomValues` 生成 UUID v4 回退。

@@ -3,6 +3,7 @@ import { formatDateTime, formatTime } from '../shared/time.js'
 import { useState } from 'react'
 import type { CodexAccountStatus, LimitWindow } from '../shared/account-status.js'
 import type { Command } from './commands.js'
+import { requestId } from '../shared/request-id.js'
 
 const time = (seconds: number | null) => seconds === null ? '官方未提供重置时间' : formatDateTime(seconds * 1000)
 const count = (value: number | null | undefined) => value == null ? '未提供' : new Intl.NumberFormat().format(value)
@@ -20,7 +21,7 @@ export function AccountUsage({ id, state, busy, command }: {
   const cards = limits?.value?.resetCredits
   const eligible = cards?.credits?.filter(card => card.status === 'available' && card.resetType === 'codexRateLimits'
     && (card.expiresAt === null || card.expiresAt * 1000 > Date.now())) ?? []
-  const begin = (creditId: string | null) => setIntent({ key: crypto.randomUUID(), creditId })
+  const begin = (creditId: string | null) => setIntent({ key: requestId(), creditId })
   const reset = async () => {
     if (!intent) return
     if (await command('reset-quota', { id, creditId: intent.creditId, idempotencyKey: intent.key, confirmed: true })) setIntent(null)
