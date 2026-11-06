@@ -4,12 +4,13 @@ import type { AccountView } from '../shared/contracts.js'
 import type { CodexAccountStatus } from '../shared/account-status.js'
 import { AccountUsage } from './account-usage.js'
 import type { Command } from './commands.js'
+import { statusText } from './status-text.js'
 export function AccountCard({ account, usage, active, selected, busy, command, showModels }: {
   account: AccountView; usage?: CodexAccountStatus; active: boolean; selected: boolean; busy: boolean; command: Command; showModels(): void
 }) {
   const [editing, setEditing] = useState(false), [name, setName] = useState(account.label), [removing, setRemoving] = useState(false)
   const run = (action: string, values: Record<string, unknown> = {}) => command(action, { ...values, id: account.id })
-  const status = { 'signed-in': '已登录', 'signed-out': '未登录', pending: '等待授权', error: '需要检查' }[account.status]
+  const status = statusText(account.status)
   return <article className={`cx-account ${selected ? 'selected' : ''}`} aria-label={account.label}>
     <div className="cx-account-head"><div className="cx-avatar">{account.label.slice(0, 1).toUpperCase()}</div>
       <div className="cx-account-identity">{editing ? <form onSubmit={event => {

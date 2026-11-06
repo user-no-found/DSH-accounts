@@ -3,12 +3,16 @@ import { join } from 'node:path'
 import type { Config } from '../../config.js'
 import type { OpenCodeAccountView, OpenCodeLoginView, OpenCodeModel, OpenCodeSnapshot } from '../../shared/opencode.js'
 import { accountId, label } from '../private-files.js'
-import { availableGoModels, fetchAccountProviders, OpenCodeConfigError } from './account-config.js'
+import { PublicError } from '../public-error.js'
+import { AccountQueue } from '../sequencer.js'
 import { fetchCatalog } from './catalog.js'
+import { GrantKeeper, type CapturedGrant } from './grant.js'
+import { OpenCodeAvailability } from './availability.js'
+import type { OpenCodeConsoleModel } from './account-config.js'
 import type { Request } from './http.js'
-import { consoleServer, OpenCodeAuthError, refreshTokens, signedIdentity, startDevice, waitForDevice,
-  type DeviceAuthorization, type OpenCodeTokens } from './login.js'
-import type { OpenCodeGrant, OpenCodeSecrets } from './secrets.js'
+import { consoleServer, OpenCodeAuthError, signedIdentity, startDevice, waitForDevice,
+  type DeviceAuthorization } from './login.js'
+import type { OpenCodeSecrets } from './secrets.js'
 import { OpenCodeStore } from './store.js'
 import { fetchBudgets, fetchGoUsage, OpenCodeQuotaError, OpenCodeStatus, type UsageLoad } from './usage.js'
 export interface OpenCodeCapture {
@@ -16,7 +20,7 @@ export interface OpenCodeCapture {
   label: string
   orgName: string
   token: string
-  orgID: string
+  orgID: string | null
   signal: AbortSignal
 }
 export interface OpenCodeManagerOptions {
@@ -25,22 +29,15 @@ export interface OpenCodeManagerOptions {
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   changed?: () => void
+  /** Combined deadline of one budgets + Go allowance refresh; the official Console client uses 15s. */
+  usageTimeoutMs?: number
 }
 interface ActiveLogin {
   view: OpenCodeLoginView
   authorization: DeviceAuthorization
   controller: AbortController
 }
-interface CapturedGrant {
-  token: string
-  refresh: string
-  expires: number
-  orgID: string
-  orgName: string
-}
 const message = (error: unknown): string => error instanceof Error && error.message ? error.message.slice(0, 300) : 'OpenCode 操作失败'
-const capturable = (grant: OpenCodeGrant): CapturedGrant => ({ token: grant.access, refresh: grant.refresh,
-  expires: grant.expires, orgID: grant.orgID, orgName: grant.orgName })
 export class OpenCodeManager {
   readonly store: OpenCodeStore
   private readonly status: OpenCodeStatus
@@ -51,13 +48,16 @@ export class OpenCodeManager {
   private readonly changedBy: () => void
   private readonly server: string
   private readonly clientId: string
+  private readonly grants: GrantKeeper
+  private readonly availability: OpenCodeAvailability
+  private readonly usageTimeoutMs: number
+  private readonly consoleModels = new Map<string, Record<string, OpenCodeConsoleModel>>()
+  private readonly queue = new AccountQueue()
   private readonly catalog = { models: [] as OpenCodeModel[], error: null as string | null, fetchedAt: 0 }
   private catalogTask: Promise<void> | undefined
   private readonly logins = new Map<string, ActiveLogin>()
   private readonly refreshing = new Set<string>()
   private readonly lifetimes = new Map<string, AbortController>()
-  private readonly availability = new Map<string, { ids: string[] | null; error: string | null; fetchedAt: number }>()
-  private readonly availabilityTasks = new Map<string, Promise<void>>()
   private timer: ReturnType<typeof setInterval> | undefined
   private closed = false
   constructor(private readonly config: Config, options: OpenCodeManagerOptions) {
@@ -70,6 +70,18 @@ export class OpenCodeManager {
     this.changedBy = options.changed ?? (() => undefined)
     this.server = consoleServer(config.opencodeServer)
     this.clientId = config.opencodeClientId
+    this.usageTimeoutMs = options.usageTimeoutMs ?? 15_000
+    this.grants = new GrantKeeper(this.server, this.clientId, this.secrets, this.request, this.now,
+      (id, text) => this.signOut(id, text))
+    this.availability = new OpenCodeAvailability(this.grants, this.request, this.now, config.opencodeModelCacheSeconds,
+      () => this.catalog, () => { void this.refreshCatalog().catch(() => undefined) },
+      (id, text) => this.signOut(id, text), this.changedBy,
+      (id, values) => { this.consoleModels.set(id, values) })
+  }
+  private assertOpen(): void { if (this.closed) throw new Error('OpenCode 插件已关闭') }
+  private sequence<T>(id: string, work: () => Promise<T>): Promise<T> {
+    this.assertOpen()
+    return this.queue.run(id, () => work())
   }
   async open(): Promise<void> {
     await this.store.open()
@@ -78,7 +90,7 @@ export class OpenCodeManager {
     this.timer.unref()
     void this.refreshCatalog().catch(() => undefined)
     const active = this.activeAccount()
-    if (active?.status === 'signed-in') void this.refreshAvailability(active.id).catch(() => undefined)
+    if (active?.status === 'signed-in') void this.availability.refresh(active.id).catch(() => undefined)
   }
   poll(): void {
     if (this.closed) return
@@ -100,181 +112,247 @@ export class OpenCodeManager {
       usage[account.id] = this.status.get(account.id)
       return { ...account, login: this.logins.get(account.id)?.view ?? null }
     })
-    const visible = this.visibleModels()
+    const active = this.activeAccount(), visible = this.availability.view(active)
     return { accounts, activeAccountId: current.activeAccountId, provider: this.config.opencodeProvider,
       models: visible.models, modelsState: visible.state,
-      modelsError: visible.error ?? (visible.state === 'ready' ? this.catalog.error : null), usage }
+      modelsError: visible.error ?? (visible.state === 'ready' ? this.catalog.error : null),
+      modelsErrorURL: visible.errorURL,
+      usageURL: active?.status === 'signed-in' && active.orgID
+        ? `${this.server}/${encodeURIComponent(active.orgID)}/activity/overview` : null,
+      usage }
   }
   async create(name: unknown): Promise<void> {
+    this.assertOpen()
     await this.store.create(name, this.config.maxAccounts)
     this.changed()
   }
   async rename(id: string, name: unknown): Promise<void> {
+    this.assertOpen()
     id = accountId(id)
-    await this.store.edit(id, account => { account.label = label(name) })
-    this.changed()
+    await this.sequence(id, async () => {
+      await this.store.edit(id, account => { account.label = label(name) })
+      this.changed()
+    })
   }
   async select(id: string): Promise<void> {
+    this.assertOpen()
     id = accountId(id)
-    if (this.store.get(id).status !== 'signed-in') throw new Error('请先登录该 OpenCode 账号')
-    await this.store.update(draft => { draft.activeAccountId = id })
-    this.changed()
+    await this.sequence(id, async () => {
+      if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
+      await this.store.update(draft => { draft.activeAccountId = id })
+      this.changed()
+    })
   }
   async login(id: string): Promise<void> {
+    this.assertOpen()
     id = accountId(id)
-    if (this.logins.has(id)) throw new Error('OpenCode 登录进行中，请完成或取消')
-    if (this.store.get(id).status === 'signed-in') throw new Error('请先退出当前 OpenCode 账号')
-    await this.store.edit(id, account => { account.status = 'pending'; account.error = null })
-    let authorization: DeviceAuthorization
-    try { authorization = await startDevice(this.server, this.clientId, this.request, this.now) }
-    catch (error) {
-      await this.store.edit(id, account => { account.status = 'error'; account.error = message(error) })
+    const started = await this.sequence(id, async () => {
+      if (this.logins.has(id)) throw new PublicError('OpenCode 登录进行中，请完成或取消')
+      if (this.store.get(id).status === 'signed-in') throw new PublicError('请先退出当前 OpenCode 账号')
+      await this.store.edit(id, account => { account.status = 'pending'; account.error = null })
+      let authorization: DeviceAuthorization
+      try { authorization = await startDevice(this.server, this.clientId, this.request, this.now) }
+      catch (error) {
+        await this.store.edit(id, account => { account.status = 'error'; account.error = message(error) })
+        this.changed()
+        throw new PublicError(message(error))
+      }
+      const controller = new AbortController()
+      this.logins.set(id, { authorization, controller, view: { userCode: authorization.userCode,
+        url: authorization.url, expiresAt: authorization.expiresAt } })
       this.changed()
-      throw new Error(message(error))
-    }
-    const controller = new AbortController()
-    this.logins.set(id, { authorization, controller, view: { userCode: authorization.userCode,
-      url: authorization.url, expiresAt: authorization.expiresAt } })
-    this.changed()
-    void this.completeLogin(id, authorization, controller.signal)
+      return { authorization, signal: controller.signal }
+    })
+    void this.completeLogin(id, started.authorization, started.signal)
+  }
+  /** A continuation is live only while its own registration and abort signal are current. */
+  private liveLogin(id: string, signal: AbortSignal): boolean {
+    const login = this.logins.get(id)
+    return !this.closed && !signal.aborted && login !== undefined && login.controller.signal === signal
   }
   private async completeLogin(id: string, authorization: DeviceAuthorization, signal: AbortSignal): Promise<void> {
+    let tokens
     try {
-      const tokens = await waitForDevice(this.server, this.clientId, authorization, this.request,
+      tokens = await waitForDevice(this.server, this.clientId, authorization, this.request,
         { now: this.now, ...(this.sleep ? { sleep: this.sleep } : {}) }, signal)
-      const identity = await signedIdentity(this.server, tokens.access, tokens.orgID, this.request, signal)
-      await this.secrets.write(id, { server: this.server, access: tokens.access, refresh: tokens.refresh,
-        expires: tokens.expires, orgID: identity.orgID, orgName: identity.orgName, email: identity.email })
+      if (!this.liveLogin(id, signal)) return
+    } catch (error) {
+      if (this.liveLogin(id, signal)) await this.failLogin(id, error)
+      return
+    }
+    const access = tokens.access, refresh = tokens.refresh, expires = tokens.expires, orgID = tokens.orgID
+    let identity
+    try {
+      identity = await signedIdentity(this.server, access, orgID, this.request, signal)
+      if (!this.liveLogin(id, signal)) return
+    } catch (error) {
+      if (this.liveLogin(id, signal)) await this.failLogin(id, error)
+      return
+    }
+    const committed = await this.sequence(id, async () => {
+      if (!this.liveLogin(id, signal)) return false
+      await this.secrets.write(id, { server: this.server, access, refresh, expires, orgID: identity.orgID,
+        orgName: identity.orgName, email: identity.email })
       this.logins.delete(id)
       await this.store.edit(id, account => {
-        account.status = 'signed-in'; account.email = identity.email; account.orgName = identity.orgName; account.error = null
+        account.status = 'signed-in'; account.email = identity.email; account.orgID = identity.orgID
+        account.orgName = identity.orgName; account.error = null
       })
       await this.store.update(draft => { draft.activeAccountId ??= id })
-      this.changed()
-      void this.refreshCatalog(true).catch(() => undefined)
-      await this.refreshAvailability(id, true).catch(() => undefined)
-      await this.refreshUsage(id).catch(() => undefined)
-    } catch (error) {
-      if (!this.logins.has(id)) return
-      this.logins.delete(id)
-      const text = message(error), signedOut = error instanceof OpenCodeAuthError && error.kind === 'signed-out'
-      await this.store.edit(id, account => {
-        if (account.status !== 'pending') return
-        account.status = signedOut ? 'signed-out' : 'error'
-        account.error = text
-      }).catch(() => undefined)
-      this.changed()
-    }
+      return true
+    }).catch(async error => { await this.failLogin(id, error).catch(() => undefined); return false })
+    if (!committed) return
+    this.changed()
+    void this.refreshCatalog(true).catch(() => undefined)
+    await this.availability.refresh(id, true).catch(() => undefined)
+    this.refreshUsage(id).catch(() => undefined)
+  }
+  private async failLogin(id: string, error: unknown): Promise<void> {
+    this.logins.delete(id)
+    const text = message(error), signedOut = error instanceof OpenCodeAuthError && error.kind === 'signed-out'
+    await this.store.edit(id, account => {
+      if (account.status !== 'pending') return
+      account.status = signedOut ? 'signed-out' : 'error'
+      account.error = text
+    }).catch(() => undefined)
+    this.changed()
+  }
+  /** Abort and forget the current login attempt, invalidating its continuation. */
+  private endLogin(id: string): void {
+    const login = this.logins.get(id)
+    login?.controller.abort()
+    this.logins.delete(id)
   }
   async cancel(id: string): Promise<void> {
+    this.assertOpen()
     id = accountId(id)
-    const login = this.logins.get(id)
-    if (!login) return
-    login.controller.abort()
-    this.logins.delete(id)
-    await this.store.edit(id, account => { account.status = 'signed-out'; account.error = null })
-    this.changed()
+    await this.sequence(id, async () => {
+      if (!this.logins.has(id)) return
+      this.endLogin(id)
+      await this.store.edit(id, account => { account.status = 'signed-out'; account.error = null })
+      this.changed()
+    })
   }
   async logout(id: string): Promise<void> {
+    this.assertOpen()
     id = accountId(id)
-    this.logins.get(id)?.controller.abort()
-    this.logins.delete(id)
-    try { await this.secrets.delete(id) } catch { throw new Error('无法清除 OpenCode 登录凭据，请重试') }
-    this.status.clear(id)
-    this.availability.delete(id)
-    this.availabilityTasks.delete(id)
-    this.lifetimes.get(id)?.abort()
-    this.lifetimes.delete(id)
-    await this.store.edit(id, account => {
-      account.status = 'signed-out'; account.email = null; account.orgName = null; account.error = null
+    await this.sequence(id, async () => {
+      this.endLogin(id)
+      try { await this.secrets.delete(id) } catch { throw new PublicError('无法清除 OpenCode 登录凭据，请重试') }
+      this.status.clear(id)
+      this.availability.invalidate(id)
+      this.lifetimes.get(id)?.abort()
+      this.lifetimes.delete(id)
+      this.consoleModels.delete(id)
+      await this.store.edit(id, account => {
+        account.status = 'signed-out'; account.email = null; account.orgID = null; account.orgName = null; account.error = null
+      })
+      await this.store.update(draft => { if (draft.activeAccountId === id) draft.activeAccountId = null })
+      this.changed()
     })
-    await this.store.update(draft => { if (draft.activeAccountId === id) draft.activeAccountId = null })
-    this.changed()
   }
   async remove(id: string): Promise<void> {
-    await this.logout(id)
-    await this.store.remove(id)
-    this.changed()
+    this.assertOpen()
+    id = accountId(id)
+    await this.sequence(id, async () => {
+      this.endLogin(id)
+      try { await this.secrets.delete(id) } catch { throw new PublicError('无法清除 OpenCode 登录凭据，请重试') }
+      this.status.clear(id)
+      this.availability.invalidate(id)
+      this.lifetimes.get(id)?.abort()
+      this.lifetimes.delete(id)
+      this.consoleModels.delete(id)
+      await this.store.remove(id)
+      this.changed()
+    })
+  }
+  /** Console request defaults for the active account's model, including named variants. */
+  consoleModelOverlay(modelId: string): OpenCodeConsoleModel | undefined {
+    const active = this.store.snapshot().activeAccountId
+    return active === null ? undefined : this.consoleModels.get(active)?.[modelId]
   }
   private lifetime(id: string): AbortSignal {
     let controller = this.lifetimes.get(id)
     if (!controller) { controller = new AbortController(); this.lifetimes.set(id, controller) }
     return controller.signal
   }
-  private async readGrant(id: string): Promise<CapturedGrant> {
-    const grant = await this.secrets.read(id)
-    if (!grant) throw new OpenCodeAuthError('signed-out', 'OpenCode 账号需要重新登录')
-    if (grant.expires > this.now() + 60_000) return capturable(grant)
-    return this.rotate(id, grant)
-  }
-  private async rotate(id: string, grant: OpenCodeGrant): Promise<CapturedGrant> {
-    let tokens: OpenCodeTokens
-    try { tokens = await refreshTokens(this.server, this.clientId, grant.refresh, this.request, { now: this.now }) }
-    catch (error) {
-      if (error instanceof OpenCodeAuthError && error.kind === 'signed-out') await this.signOut(id, error.message)
-      throw error
-    }
-    const next: OpenCodeGrant = { ...grant, access: tokens.access, refresh: tokens.refresh,
-      expires: tokens.expires, orgID: tokens.orgID ?? grant.orgID }
-    await this.secrets.write(id, next)
-    return capturable(next)
-  }
   async capture(): Promise<OpenCodeCapture> {
+    this.assertOpen()
     const account = this.activeAccount()
-    if (!account) throw new Error('请在 OpenCode 账号面板登录并选择一个账号')
-    if (account.status !== 'signed-in') throw new Error('当前 OpenCode 账号需要重新登录')
-    const grant = await this.readGrant(account.id)
+    if (!account) throw new PublicError('请在 OpenCode 账号面板登录并选择一个账号')
+    if (account.status !== 'signed-in') throw new PublicError('当前 OpenCode 账号需要重新登录')
+    const grant = await this.sequence(account.id, () => this.grants.read(account.id))
     return { id: account.id, label: account.label, orgName: account.orgName ?? '', token: grant.token,
       orgID: grant.orgID, signal: this.lifetime(account.id) }
   }
   private async signOut(id: string, text: string): Promise<void> {
+    this.endLogin(id)
     this.lifetimes.get(id)?.abort()
     this.lifetimes.delete(id)
-    this.logins.get(id)?.controller.abort()
-    this.logins.delete(id)
     await this.secrets.delete(id).catch(() => undefined)
     this.status.clear(id)
-    this.availability.delete(id)
-    this.availabilityTasks.delete(id)
+    this.availability.invalidate(id)
+    this.consoleModels.delete(id)
     await this.store.edit(id, account => {
-      account.status = 'signed-out'; account.email = null; account.orgName = null; account.error = text
+      account.status = 'signed-out'; account.email = null; account.orgID = null; account.orgName = null; account.error = text
     }).catch(() => undefined)
     await this.store.update(draft => { if (draft.activeAccountId === id) draft.activeAccountId = null }).catch(() => undefined)
     this.changed()
   }
   async refreshUsage(id: string): Promise<void> {
     id = accountId(id)
-    if (this.closed) return
-    const account = this.store.get(id)
-    if (account.status !== 'signed-in') throw new Error('请先登录该 OpenCode 账号')
+    this.assertOpen()
+    if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
     if (this.refreshing.has(id)) return
     this.refreshing.add(id)
     try {
-      await this.status.refresh(id, () => this.loadUsage(id))
-      await this.refreshAvailability(id).catch(() => undefined)
+      await this.sequence(id, async () => {
+        if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
+        await this.status.refresh(id, () => this.loadUsage(id))
+      })
+      await this.availability.refresh(id).catch(() => undefined)
     } catch (error) {
-      if (error instanceof OpenCodeAuthError && error.kind === 'signed-out') await this.signOut(id, error.message)
+      if (error instanceof OpenCodeAuthError && error.kind === 'signed-out') { await this.signOut(id, error.message); return }
+      throw new PublicError(message(error))
     } finally { this.refreshing.delete(id) }
   }
   private async loadUsage(id: string): Promise<UsageLoad> {
-    let grant = await this.readGrant(id)
-    let go
-    try { go = await fetchGoUsage(this.server, grant.token, grant.orgID, this.request) }
+    // One combined deadline covers the grant, the Go allowance and the budgets, as the official client does.
+    const deadline = AbortSignal.timeout(this.usageTimeoutMs)
+    try {
+      const grant = await this.grants.read(id, deadline)
+      if (grant.orgID === null) {
+        // A personal account outside every workspace has no Console usage or Go allowance to query.
+        return { go: null, goUnavailable: 'no-workspace', budgets: null, budgetError: null }
+      }
+      const [go, budgets] = await Promise.all([
+        this.goUsage(id, grant, grant.orgID, deadline),
+        fetchBudgets(this.server, grant.token, grant.orgID, this.request, deadline),
+      ])
+      return { go, goUnavailable: go === null ? 'not-subscribed' : null, budgets, budgetError: null }
+    } catch (error) {
+      if (deadline.aborted || error instanceof Error && error.name === 'TimeoutError') {
+        throw new OpenCodeQuotaError('failed', 'OpenCode Console 用量查询超时')
+      }
+      throw error
+    }
+  }
+  /** One Go allowance read, rotating the grant once when the Console rejects the access token. */
+  private async goUsage(id: string, grant: CapturedGrant, orgID: string, signal?: AbortSignal) {
+    try { return await fetchGoUsage(this.server, grant.token, orgID, this.request, signal) }
     catch (error) {
       if (!(error instanceof OpenCodeQuotaError) || error.kind !== 'unauthorized') throw error
       const stored = await this.secrets.read(id)
       if (!stored) throw new OpenCodeAuthError('signed-out', 'OpenCode 账号需要重新登录')
-      grant = await this.rotate(id, stored)
-      go = await fetchGoUsage(this.server, grant.token, grant.orgID, this.request)
+      const rotated = await this.grants.read(id, signal)
+      return rotated.orgID === null ? null : fetchGoUsage(this.server, rotated.token, rotated.orgID, this.request, signal)
     }
-    let budgets = null, budgetError: string | null = null
-    try { budgets = await fetchBudgets(this.server, grant.token, grant.orgID, this.request) }
-    catch (error) { budgetError = message(error) }
-    return { go, budgets, budgetError }
   }
   async refreshAll(): Promise<void> {
+    this.assertOpen()
     const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in')
-    await Promise.allSettled(signedIn.map(account => this.refreshUsage(account.id)))
+    const result = await Promise.allSettled(signedIn.map(account => this.refreshUsage(account.id)))
+    if (result.some(item => item.status === 'rejected')) throw new PublicError('部分 OpenCode 账号刷新失败，请查看账号状态')
   }
   async refreshCatalog(force = false): Promise<void> {
     if (this.catalogTask) return this.catalogTask
@@ -294,54 +372,9 @@ export class OpenCodeManager {
     const active = this.activeAccount()
     if (active?.status === 'signed-in') {
       await this.refreshCatalog().catch(() => undefined)
-      await this.refreshAvailability(active.id).catch(() => undefined)
+      await this.availability.refresh(active.id).catch(() => undefined)
     }
-    return this.visibleModels().models
-  }
-  private async refreshAvailability(id: string, force = false): Promise<void> {
-    const held = this.availabilityTasks.get(id)
-    if (held) return held
-    const current = this.availability.get(id)
-    if (!force && current !== undefined
-      && this.now() - current.fetchedAt < this.config.opencodeModelCacheSeconds * 1000) return
-    let work: Promise<void> | undefined
-    work = (async () => {
-      try {
-        const grant = await this.readGrant(id)
-        const available = availableGoModels(await fetchAccountProviders(this.server, grant.token, grant.orgID, this.request))
-        const error = available.denied ? '当前 OpenCode workspace 策略禁止使用 OpenCode Go'
-          : available.ids !== null && available.ids.length === 0
-            ? '当前 OpenCode 账号在 Console 中没有可用的 Go 模型，请确认订阅与 workspace 策略' : null
-        this.availability.set(id, { ids: available.ids, error, fetchedAt: this.now() })
-        void this.refreshCatalog().catch(() => undefined)
-      } catch (failure) {
-        this.availability.set(id, { ids: [], error: message(failure), fetchedAt: this.now() })
-        if (failure instanceof OpenCodeConfigError && failure.kind === 'signed-out') await this.signOut(id, failure.message)
-        throw failure
-      } finally {
-        if (this.availabilityTasks.get(id) === work) this.availabilityTasks.delete(id)
-      }
-    })()
-    this.availabilityTasks.set(id, work!)
-    this.changed()
-    return work!
-  }
-  private visibleModels(): { models: OpenCodeModel[]; state: 'signed-out' | 'loading' | 'ready' | 'failed'; error: string | null } {
-    const active = this.activeAccount()
-    if (!active || active.status !== 'signed-in') return { models: [], state: 'signed-out', error: null }
-    const entry = this.availability.get(active.id)
-    if (entry === undefined) {
-      void this.refreshAvailability(active.id).catch(() => undefined)
-      return { models: [], state: 'loading', error: null }
-    }
-    if (entry.error !== null) return { models: [], state: 'failed', error: entry.error }
-    if (this.catalog.models.length === 0) {
-      if (this.catalog.error !== null) return { models: [], state: 'failed', error: this.catalog.error }
-      void this.refreshCatalog().catch(() => undefined)
-      return { models: [], state: 'loading', error: null }
-    }
-    const models = entry.ids === null ? this.catalog.models : this.catalog.models.filter(model => entry.ids!.includes(model.id))
-    return { models, state: 'ready', error: null }
+    return this.availability.view(this.activeAccount()).models
   }
   async close(): Promise<void> {
     this.closed = true
@@ -350,6 +383,7 @@ export class OpenCodeManager {
     this.logins.clear()
     for (const controller of this.lifetimes.values()) controller.abort()
     this.lifetimes.clear()
+    await this.queue.drain()
     await this.store.drain()
     await this.status.close()
   }

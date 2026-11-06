@@ -7,6 +7,7 @@ import type { Config } from '../config.js'
 import type { AccountView, CodexModel, ModelPreference, Snapshot } from '../shared/contracts.js'
 import { fetchModels } from './catalog.js'
 import { object } from './protocol-values.js'
+import { PublicError } from './public-error.js'
 import { AccountStatus } from './account-status.js'
 import { AccountStore } from './store.js'
 import { label, privateDirectory } from './private-files.js'
@@ -98,6 +99,11 @@ export class AccountManager {
     const existing = this.rpcs.get(id)
     if (existing) return existing
     const rpc = this.factory(home)
+    // A crashed official process must not stay cached, or logout/remove could never reach a live one.
+    rpc.onClose?.(() => {
+      if (this.rpcs.get(id) === rpc) this.rpcs.delete(id)
+      this.fetched.delete(id)
+    })
     rpc.onNotification((method, params) => {
       if (this.closed) return
       if (method === 'account/rateLimits/updated') {
@@ -140,7 +146,7 @@ export class AccountManager {
     const text = label(name), id = randomUUID()
     await this.store.update(draft => {
       if (this.closed) throw new Error('Codex 插件已关闭')
-      if (draft.accounts.length >= this.config.maxAccounts) throw new Error('已达到账号数量上限')
+      if (draft.accounts.length >= this.config.maxAccounts) throw new PublicError('已达到账号数量上限')
       draft.accounts.push({ id, label: text, email: null, plan: null, createdAt: Date.now(), status: 'signed-out', error: null, login: null, models: [] })
     })
     this.changed()
@@ -152,7 +158,7 @@ export class AccountManager {
   }
   async select(id: string): Promise<void> {
     await this.sequence(id, async () => {
-      if (this.store.get(id).status !== 'signed-in') throw new Error('请先登录该账号')
+      if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该账号')
       await this.store.update(draft => { draft.activeAccountId = id }); this.changed()
     })
   }
@@ -161,15 +167,15 @@ export class AccountManager {
       const account = this.store.get(id)
       if (account.status !== 'signed-in') throw new Error('请先登录账号')
       const entry = account.models.find(item => item.id === model)
-      if (!entry) throw new Error('模型不属于当前账号目录')
+      if (!entry) throw new PublicError('模型不属于当前账号目录')
       await this.settings.save(id, entry.id, validateSettings(value, entry)); this.changed()
     })
   }
   async login(id: string, method: unknown): Promise<void> {
-    if (method !== 'device' && method !== 'browser') throw new Error('登录方式无效')
+    if (method !== 'device' && method !== 'browser') throw new PublicError('登录方式无效')
     await this.sequence(id, async () => {
       const account = this.store.get(id)
-      if (account.login || account.status === 'signed-in') throw new Error('请先取消当前登录或退出该账号')
+      if (account.login || account.status === 'signed-in') throw new PublicError('请先取消当前登录或退出该账号')
       const rpc = await this.rpc(id)
       let result: Record<string, unknown>
       try { result = object(await rpc.request('account/login/start', { type: method === 'device' ? 'chatgptDeviceCode' : 'chatgpt' })) }
@@ -260,18 +266,18 @@ export class AccountManager {
     if (result.some(item => item.status === 'rejected')) throw new Error('部分账号刷新失败，请查看账号状态')
   }
   async resetQuota(id: string, key: unknown, creditId: unknown, confirmed: unknown, signal?: AbortSignal): Promise<void> {
-    if (confirmed !== true || typeof key !== 'string' || creditId != null && typeof creditId !== 'string') throw new Error('请先确认重置操作')
+    if (confirmed !== true || typeof key !== 'string' || creditId != null && typeof creditId !== 'string') throw new PublicError('请先确认重置操作')
     await this.sequence(id, async () => {
-      if (this.store.get(id).status !== 'signed-in') throw new Error('请先登录该账号')
+      if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该账号')
       await this.usage.consume(id, await this.rpc(id), key, typeof creditId === 'string' ? creditId : null, signal)
       this.changed()
     })
   }
   async capture(signal?: AbortSignal): Promise<AccountCapture> {
     const id = this.store.snapshot().activeAccountId
-    if (!id) throw new Error('请在 Codex 账号面板登录并选择一个账号')
+    if (!id) throw new PublicError('请在 Codex 账号面板登录并选择一个账号')
     return this.sequence(id, async () => {
-      if (this.store.get(id).status !== 'signed-in') throw new Error('当前 Codex 账号需要重新登录')
+      if (this.store.get(id).status !== 'signed-in') throw new PublicError('当前 Codex 账号需要重新登录')
       const rpc = await this.rpc(id)
       if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refreshLocked(id, rpc, false, signal, false)
       let credentials = await this.store.credentials(id)

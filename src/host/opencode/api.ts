@@ -3,6 +3,7 @@ import type { OpenCodeManager } from './accounts.js'
 import { accountId } from '../private-files.js'
 import { mutationOriginAllowed, response } from '../http.js'
 import { object } from '../protocol-values.js'
+import { PublicError, publicMessage } from '../public-error.js'
 export async function opencodeApi(manager: OpenCodeManager, request: Request): Promise<Response> {
   if (request.method === 'GET') { manager.poll(); return response(manager.snapshot()) }
   if (request.method !== 'POST') return response({ error: '不支持的请求方法' }, 405)
@@ -19,7 +20,7 @@ export async function opencodeApi(manager: OpenCodeManager, request: Request): P
       switch (body.action) {
         case 'rename': await manager.rename(id, body.label); break
         case 'select': await manager.select(id); break
-        case 'login': if (body.method !== undefined && body.method !== 'device') throw new Error('登录方式无效'); await manager.login(id); break
+        case 'login': if (body.method !== undefined && body.method !== 'device') throw new PublicError('登录方式无效'); await manager.login(id); break
         case 'cancel': await manager.cancel(id); break
         case 'refresh': await manager.refreshUsage(id); break
         case 'logout': await manager.logout(id); break
@@ -28,7 +29,7 @@ export async function opencodeApi(manager: OpenCodeManager, request: Request): P
       }
     }
     return response(manager.snapshot())
-  } catch {
-    return response({ error: '操作未完成。请检查账号名称、登录状态及网络后重试。' }, 400)
+  } catch (error) {
+    return response({ error: publicMessage(error, '操作未完成。请检查账号名称、登录状态及网络后重试。') }, 400)
   }
 }

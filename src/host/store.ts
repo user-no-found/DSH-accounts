@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AccountView } from '../shared/contracts.js'
 import { accountId, label, privateDirectory } from './private-files.js'
+import { quarantine } from './recovery.js'
 export { accountId, label, privateDirectory } from './private-files.js'
 export interface Registry { version: 1; activeAccountId: string | null; accounts: AccountView[] }
 export class AccountStore {
@@ -26,7 +27,7 @@ export class AccountStore {
       if (value.activeAccountId !== null && !ids.has(value.activeAccountId)) throw new Error('当前账号引用无效')
       this.registry = value
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(join(this.root, 'accounts.json'), error)
     }
   }
   snapshot(): Registry { return structuredClone(this.registry) }

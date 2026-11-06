@@ -90,3 +90,12 @@ test('identity selects the workspace the grant belongs to and rejects foreign on
   await assert.rejects(signedIdentity(server, 'token', null, unauthorized.request),
     error => error instanceof OpenCodeAuthError && error.kind === 'signed-out')
 })
+
+test('a personal account without a workspace still completes the sign-in', async () => {
+  const { request } = fakeFetch(({ url }) => new URL(url).pathname.endsWith('/api/user')
+    ? { id: 'user-fixture', email: 'fixture@example.invalid' } : [])
+  const identity = await signedIdentity(server, 'access-token-fixture', null, request)
+  assert.deepEqual(identity, { email: 'fixture@example.invalid', orgID: null, orgName: null })
+  // A workspace the grant names but the account does not belong to stays an error.
+  await assert.rejects(signedIdentity(server, 'access-token-fixture', 'wrk_missing', request), /workspace/)
+})

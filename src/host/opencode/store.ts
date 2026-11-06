@@ -4,11 +4,14 @@ import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { OpenCodeAccountView } from '../../shared/opencode.js'
 import { accountId, label, privateDirectory } from '../private-files.js'
+import { quarantine } from '../recovery.js'
 export type StoredStatus = 'signed-in' | 'signed-out' | 'error' | 'pending'
 interface StoredAccount {
   id: string
   label: string
   email: string | null
+  /** Console workspace id; null for a personal account, and absent in files written before it was stored. */
+  orgID: string | null
   orgName: string | null
   status: StoredStatus
   error: string | null
@@ -41,7 +44,12 @@ function parse(value: unknown): Registry {
         throw new Error('OpenCode 账号字段无效')
       }
     }
-    return { id, label: name, email: row.email as string | null, orgName: row.orgName as string | null,
+    if (row.orgID !== undefined && row.orgID !== null
+      && (typeof row.orgID !== 'string' || !row.orgID || row.orgID.length > 4096)) {
+      throw new Error('OpenCode 账号字段无效')
+    }
+    return { id, label: name, email: row.email as string | null, orgID: (row.orgID as string | null | undefined) ?? null,
+      orgName: row.orgName as string | null,
       status: row.status as StoredStatus, error: row.error as string | null, createdAt: row.createdAt }
   })
   const active = data.activeAccountId
@@ -54,8 +62,8 @@ export class OpenCodeStore {
   constructor(readonly root: string) {}
   async open(): Promise<void> {
     await privateDirectory(this.root)
+    const file = join(this.root, 'accounts.json')
     try {
-      const file = join(this.root, 'accounts.json')
       const info = await lstat(file)
       if (!info.isFile() || info.isSymbolicLink()) throw new Error('OpenCode 账号文件无效')
       this.registry = parse(JSON.parse(await readFile(file, 'utf8')))
@@ -64,7 +72,7 @@ export class OpenCodeStore {
         account.status = 'signed-out'
         account.error = '上次 OpenCode 登录已中断，请重新登录'
       }
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(file, error) }
   }
   snapshot(): { accounts: OpenCodeAccountView[]; activeAccountId: string | null } {
     return { accounts: this.registry.accounts.map(account => ({ ...account, login: null })), activeAccountId: this.registry.activeAccountId }
@@ -78,7 +86,8 @@ export class OpenCodeStore {
     const text = label(name), id = randomUUID()
     await this.update(draft => {
       if (draft.accounts.length >= maxAccounts) throw new Error('已达到账号数量上限')
-      draft.accounts.push({ id, label: text, email: null, orgName: null, status: 'signed-out', error: null, createdAt: Date.now() })
+      draft.accounts.push({ id, label: text, email: null, orgID: null, orgName: null, status: 'signed-out',
+        error: null, createdAt: Date.now() })
     })
     return { ...this.get(id), login: null }
   }

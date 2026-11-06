@@ -2,6 +2,7 @@
 import type { AccountManager } from './accounts.js'
 import { accountId } from './private-files.js'
 import { object } from './protocol-values.js'
+import { publicMessage } from './public-error.js'
 import { mutationOriginAllowed, response } from './http.js'
 export async function accountApi(manager: AccountManager, request: Request): Promise<Response> {
   if (request.method === 'GET') { manager.poll(); return response(manager.snapshot()) }
@@ -30,8 +31,8 @@ export async function accountApi(manager: AccountManager, request: Request): Pro
       }
     }
     return response(manager.snapshot())
-  } catch {
-    // Protocol/filesystem errors can contain credentials or private paths.
-    return response({ error: '操作未完成。请检查账号名称、登录状态及网络后重试。' }, 400)
+  } catch (error) {
+    // Protocol/filesystem errors can contain credentials or private paths; only validation text is public.
+    return response({ error: publicMessage(error, '操作未完成。请检查账号名称、登录状态及网络后重试。') }, 400)
   }
 }

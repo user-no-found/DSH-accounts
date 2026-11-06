@@ -1,6 +1,9 @@
 packages:
   - .
 strictPeerDependencies: true
+# One pi-ai instance keeps its branded provider types compatible with dsh-llm-pi-ai.
+overrides:
+  '@earendil-works/pi-ai': '1.4.0'
 allowBuilds:
   esbuild: true
   '@google/genai': false

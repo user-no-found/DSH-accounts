@@ -28,7 +28,8 @@ export function accountProfile(config: Config, capture: AccountCapture, controls
   return {
     provider: config.provider, displayName: `Codex · ${capture.label}`, transport: 'sse',
     streamIdleTimeoutMs: config.streamIdleTimeoutSeconds * 1000,
-    maxRequestImageBytes: config.maxRequestImageBytes, requestImagePixelBudget: config.requestImagePixelBudget,
+    maxRequestImageBytes: config.maxRequestImageBytes, maxRequestImages: config.maxRequestImages,
+    imageOffloadCountQuantum: config.imageOffloadCountQuantum, requestImagePixelBudget: config.requestImagePixelBudget,
     requestImageMaxBytes: config.requestImageMaxBytes, retryPolicy: resolveRetryPolicy(undefined, 'codex.retryPolicy'),
     piProvider: { ...base, id: config.provider, name: `Codex · ${capture.label}`, getModels: () => models,
       streamSimple: (model, context, options) => {
@@ -80,13 +81,15 @@ export class CodexAdapter extends LlmAdapter {
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
     const capture = await this.capture(signal)
     const info = await this.adapter(capture).resolveModel(provider, model, signal)
-    const item = capture.models.find(item => item.id === model)!
+    const item = capture.models.find(value => value.id === model)
+    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
     return describeModel(info, item, modelSettings(capture, item))
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const capture = await this.capture(signal)
     const bound = await this.adapter(capture).prepareCall(provider, model, signal)
-    const item = capture.models.find(item => item.id === model)!
+    const item = capture.models.find(value => value.id === model)
+    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
     const settings = modelSettings(capture, item)
     return { model: describeModel(bound.model, item, settings), stream: options => {
       if (options.provider !== provider || options.model !== model) throw new LlmError('Codex 请求与已准备模型不一致', 'MODEL_MISMATCH')

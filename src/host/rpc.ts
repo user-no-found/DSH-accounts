@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs'
 export interface Rpc {
   request(method: string, params?: unknown, signal?: AbortSignal): Promise<unknown>
   onNotification(listener: (method: string, params: unknown) => void): () => void
+  /** Observe transport teardown so the owner can drop its cached process. */
+  onClose?(listener: () => void): () => void
   close(): Promise<void>
 }
 interface Pending {
@@ -25,6 +27,7 @@ export class CodexRpc implements Rpc {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly pending = new Map<number, Pending>()
   private readonly listeners = new Set<(method: string, params: unknown) => void>()
+  private readonly closeListeners = new Set<() => void>()
   private readonly exited: Promise<void>
   private readonly ready: Promise<void>
   private serial = 0
@@ -108,10 +111,18 @@ export class CodexRpc implements Rpc {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
+  onClose(listener: () => void): () => void {
+    this.closeListeners.add(listener)
+    return () => this.closeListeners.delete(listener)
+  }
   private fail(error: Error): void {
+    if (this.closed) return
     this.closed = true
     for (const pending of this.pending.values()) { pending.clean(); pending.reject(error) }
     this.pending.clear()
+    const listeners = [...this.closeListeners]
+    this.closeListeners.clear()
+    for (const listener of listeners) listener()
   }
   async close(): Promise<void> {
     this.fail(new Error('Codex 插件已关闭')); this.listeners.clear()

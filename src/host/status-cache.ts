@@ -6,6 +6,7 @@ import type { AccountActivity, AccountLimits, CodexAccountStatus, QueryResult } 
 import { privateDirectory } from './private-files.js'
 import { parseActivity, parseLimits } from './account-status-protocol.js'
 import { object } from './protocol-values.js'
+import { quarantine } from './recovery.js'
 
 function limits(value: unknown): AccountLimits {
   const data = object(value)
@@ -53,7 +54,7 @@ export class StatusCache {
         result.set(id, { limits: query(row.limits, limits), activity: query(row.activity, activity), reset: null })
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') process.emitWarning('账号额度缓存不可读，后台将重新查询。')
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(this.path, error)
     }
     return result
   }

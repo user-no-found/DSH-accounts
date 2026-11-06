@@ -18,8 +18,9 @@ export interface OpenCodeTokens {
 }
 export interface OpenCodeIdentity {
   email: string
-  orgID: string
-  orgName: string
+  /** Null for a personal account that belongs to no workspace. */
+  orgID: string | null
+  orgName: string | null
 }
 /** The difference between a retryable wait and an authorization that needs the user again. */
 export class OpenCodeAuthError extends Error {
@@ -138,13 +139,18 @@ export async function signedIdentity(server: string, access: string, orgID: stri
   }
   const [user, orgs] = await Promise.all([fetchJson('/api/user'), fetchJson('/api/orgs')])
   const email = text(object(user).email, '账号邮箱')
-  if (!Array.isArray(orgs) || orgs.length === 0) throw new OpenCodeAuthError('failed', 'OpenCode 账号没有可用 workspace')
+  if (!Array.isArray(orgs)) throw new OpenCodeAuthError('failed', 'OpenCode workspace 列表格式无效')
   const rows = orgs.map(value => {
     const row = object(value)
     const id = text(row.id, 'workspace 标识'), name = tolerant(row.name) ?? id
     return { id, name }
   }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-  const org = orgID === null ? rows[0] : rows.find(value => value.id === orgID)
+  if (orgID === null) {
+    // A personal account may belong to no workspace; signing in stays valid, usage is simply unavailable.
+    const first = rows[0]
+    return { email, orgID: first?.id ?? null, orgName: first?.name ?? null }
+  }
+  const org = rows.find(value => value.id === orgID)
   if (!org) throw new OpenCodeAuthError('failed', 'OpenCode workspace 不属于当前账号，请重新登录')
   return { email, orgID: org.id, orgName: org.name }
 }

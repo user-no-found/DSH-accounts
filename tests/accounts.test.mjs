@@ -176,3 +176,17 @@ test('settings API preserves validation and authenticated same-origin boundaries
   assert.equal((await call({ ...settings, serviceTier: 'unadvertised' })).status, 400)
   assert.equal((await call(settings, 'https://evil.invalid')).status, 403)
 })
+test('a crashed official process is dropped and rebuilt so logout and removal still work', async t => {
+  const { manager, rpcs } = await setup(t)
+  const id = await signedIn(manager, rpcs), crashed = rpcs.get(id)
+  crashed.crash()
+  // The next operation must start a fresh official process instead of reusing the dead channel.
+  await manager.logout(id)
+  assert.equal(manager.snapshot().accounts[0].status, 'signed-out')
+  assert.notEqual(rpcs.get(id), crashed)
+  await manager.login(id, 'device')
+  await rpcs.get(id).authorize()
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in')
+  await manager.remove(id)
+  assert.equal(manager.snapshot().accounts.length, 0)
+})

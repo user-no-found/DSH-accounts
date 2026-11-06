@@ -11,6 +11,7 @@ export function fakeToken(id, expires = Date.now() + 3600000) {
 }
 export class FakeRpc {
   listeners = new Set()
+  closeListeners = new Set()
   calls = []
   signedIn = false
   closed = false
@@ -21,7 +22,15 @@ export class FakeRpc {
   resetOutcomes = new Map()
   constructor(home) { this.home = home }
   onNotification(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  onClose(listener) { this.closeListeners.add(listener); return () => this.closeListeners.delete(listener) }
   notify(method, params) { for (const listener of this.listeners) listener(method, params) }
+  /** Simulate the official child process exiting on its own. */
+  crash() {
+    if (this.closed) return
+    this.closed = true
+    for (const listener of this.closeListeners) listener()
+    this.closeListeners.clear()
+  }
   async authorize(expiration) {
     this.signedIn = true
     await this.persist(expiration)
@@ -59,7 +68,10 @@ export class FakeRpc {
       default: throw new Error(`unknown fixture method ${method}`)
     }
   }
-  async close() { this.closed = true; this.listeners.clear() }
+  async close() {
+    if (!this.closed) this.crash()
+    this.listeners.clear()
+  }
 }
 export async function until(predicate) {
   for (let i = 0; i < 200; i++) {

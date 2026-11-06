@@ -6,6 +6,7 @@ import type { DeepSeekSource } from '../shared/deepseek-source.js'
 import { DeepSeekStore } from './deepseek-store.js'
 import { fetchBalance } from './deepseek-protocol.js'
 import { dailyLedger } from './balance-ledger.js'
+import { TIME_ZONE } from '../shared/time.js'
 
 export class DeepSeekManager {
   readonly store: DeepSeekStore
@@ -27,7 +28,7 @@ export class DeepSeekManager {
     void this.poll()
   }
   snapshot(): DeepSeekSnapshot {
-    const now = Date.now(), timezone = this.config.balanceTimezone
+    const now = Date.now(), timezone = TIME_ZONE
     return { keys: this.store.snapshot().filter(key => this.sources.has(key.id)).map(key => ({ ...key,
       sources: [...this.sources.get(key.id)!.names], history: key.history.slice(-48),
       today: dailyLedger(key.history, now, timezone, this.config.deepseekTopUpUnit) })),

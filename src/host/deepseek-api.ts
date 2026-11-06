@@ -2,6 +2,7 @@
 import type { DeepSeekManager } from './deepseek.js'
 import { accountId } from './private-files.js'
 import { object } from './protocol-values.js'
+import { publicMessage } from './public-error.js'
 import { mutationOriginAllowed, response } from './http.js'
 export async function deepseekApi(manager: DeepSeekManager, request: Request): Promise<Response> {
   if (request.method === 'GET') { await manager.poll(); return response(manager.snapshot()) }
@@ -17,5 +18,5 @@ export async function deepseekApi(manager: DeepSeekManager, request: Request): P
     if (body.action === 'refresh-all') await manager.refreshAll()
     else await manager.refresh(accountId(body.id))
     return response(manager.snapshot())
-  } catch { return response({ error: '操作未完成，请检查 DSH 中的 API 配置和网络后重试。' }, 400) }
+  } catch (error) { return response({ error: publicMessage(error, '操作未完成，请检查 DSH 中的 API 配置和网络后重试。') }, 400) }
 }

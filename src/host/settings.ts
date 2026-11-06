@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { CodexModel, ModelPreference, ModelSettings } from '../shared/contracts.js'
 import { object } from './protocol-values.js'
 import { accountId } from './private-files.js'
+import { quarantine } from './recovery.js'
 
 export const defaults = (): ModelSettings => ({ reasoningEffort: 'default', serviceTier: 'default', reasoningSummary: 'auto' })
 function parse(value: unknown): ModelSettings {
@@ -36,7 +37,7 @@ export class SettingsStore {
         if (typeof model !== 'string' || !model || model.length > 512) throw new Error('模型标识无效')
         return { accountId: accountId(id), model, ...parse(settings) }
       })
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(this.file, error) }
   }
   snapshot(): ModelPreference[] { return structuredClone(this.records) }
   get(accountId: string, model: string): ModelSettings {
