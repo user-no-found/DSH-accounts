@@ -72,7 +72,7 @@ export function FreePiPanel() {
         {!ad && snapshot.adState === 'error' && <p className="cx-footnote">赞助位：读取失败，稍后重试。</p>}</section>
       <section className="cx-models"><div className="cx-section-title"><h2>模型目录</h2><span>{snapshot.models.length}</span></div>
         <div className="cx-model-list">{snapshot.models.map(model => <article className="cx-model" key={model.id}><div><h3>{model.name}</h3></div><code>{model.id}</code>
-          <div className="cx-tags"><span>1M 上下文</span><span>文本</span><span>免费额度</span></div></article>)}</div></section></div></>}
+          <div className="cx-tags"><span>200K 上下文</span><span>文本 + 图片</span><span>免费额度</span></div></article>)}</div></section></div></>}
     {!snapshot && <div className="cx-empty">正在读取 Free Pi 状态…</div>}
   </section>
 }

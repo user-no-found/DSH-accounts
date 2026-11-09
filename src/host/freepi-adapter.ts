@@ -15,7 +15,7 @@ function piModels(capture: ReturnType<FreePiManager['capture']>): Model<'openai-
   return capture.models.map(model => ({
     id: model.id, name: model.name, api: 'openai-completions', provider: FREEPI_PROVIDER, baseUrl: BASE_URL,
     input: ['text', 'image'], reasoning: true, compat: { supportsDeveloperRole: false },
-    contextWindow: 1_048_576, maxTokens: 8192,
+    contextWindow: 200_000, maxTokens: 8192,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     headers: { 'x-session-id': capture.sessionId, 'x-client-version': capture.clientVersion },
   }))
