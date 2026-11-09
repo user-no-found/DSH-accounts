@@ -1,6 +1,6 @@
 # 账号与余额
 
-在 DSH 原生侧栏按 Codex、DeepSeek、OpenCode 分类管理账号与余额。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额；OpenCode Go 使用官方设备码登录订阅账号，显示官方额度并把 Go 模型接入原生选择器。包标识为 `@fndsh/dsh-accounts`；数据目录默认在 `$DSH_HOME/plugins/accounts`，与原生模型路由一样可单独配置。
+在 DSH 原生侧栏按 Codex、DeepSeek、OpenCode 分类管理账号与余额，并可选接入实验性的 Free Pi 赞助代理。Codex 保持官方登录并将当前账号的模型接入原生选择器；DeepSeek 使用 API Key 查询官方账号余额；OpenCode Go 使用官方设备码登录订阅账号，显示官方额度并把 Go 模型接入原生选择器。包标识为 `@fndsh/dsh-accounts`；数据目录默认在 `$DSH_HOME/plugins/accounts`，与原生模型路由一样可单独配置。
 
 登录、授权取消、Token 刷新和模型发现由插件依赖的官方 `@openai/codex` 完成。推理通过公开的 DSH `PiAiAdapter` 接口接入，支持流式文本、思考内容、工具、图片、Token 用量与取消。
 
@@ -122,6 +122,10 @@ corepack pnpm pack --pack-destination output
     opencodeRefreshSeconds: 300
     opencodeModelCacheSeconds: 60
     opencodeIncludeFreeModels: false
+    # 关闭实验性的 Free Pi 提供方与登录入口（默认 true）
+    freePiEnabled: true
+    # 在 Free Pi 面板展示广告并上报真实曝光（默认 true）
+    freePiAds: true
 ```
 
 配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，仅用于 Codex 官方 JSON-RPC；登录超时 60–3600 秒，仅用于 Codex 登录会话，OpenCode 以官方设备码自带的有效期为准；OpenCode 的 HTTP 请求使用固定 20 秒超时。账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。`opencodeProvider` 是本插件为 OpenCode Go 注册的第二个原生路由，`opencodeServer` 与 `opencodeClientId` 定义 Console 地址和设备码客户端标识；`opencodeRefreshSeconds`、`opencodeModelCacheSeconds`（默认 60 秒，与官方每分钟刷新一致）与 `opencodeIncludeFreeModels` 控制额度刷新、模型目录缓存和免费模型。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。未知配置键会被拒绝，避免拼写错误静默回退默认值。
@@ -150,3 +154,13 @@ corepack pnpm verify:host --fndsh /path/to/DSH \
 验证创建临时 profile，检查真实安装、认证 API、账号操作、原生参数接口、设置保存与重新读取、主题、手机布局及插件列表图标，不修改运行中的 DSH；OpenCode 部分用合成账号与路由拦截检查登录卡片、额度窗口和预算渲染，不发起真实 OpenCode 登录或付费推理。请求设置界面使用明确标记的合成账号和目录，保存经过真实 Host API；原生模型能力使用隔离适配器验证。请求载荷测试拦截网络并逐档断言，不使用现有登录或进行付费推理。截图保存在 `output/verification/`。
 
 局域网 HTTP 页面不属于安全上下文，`crypto.randomUUID` 不可用；重置卡请求标识改用 `crypto.getRandomValues` 生成 UUID v4 回退。
+
+## Free Pi（实验性）
+
+接入 free-pi 的赞助代理：GitHub 设备登录，模型走 `https://api.freepi.ai/v1`，当前目录包含 DeepSeek V4.1 Flash 等。免费额度由广告和会话训练数据支付，不是官方模型 API；登录 token 仅保存在插件私有目录（`freepi/credentials.json`，目录 0700、文件 0600）。入口是账号页的 Free Pi Tab；provider id 为 `free-pi`；`freePiEnabled` 默认 `true`，设为 `false` 时不注册提供方、不注册登录入口，面板显示已关闭。
+
+登录沿用 free-pi 的 GitHub 设备码流程：先取设备码，再向 `/auth/consent` 提交同意版本 `4`，然后按服务端 `interval` 轮询 `/auth/token`；`retry_after`（slow_down）优先于面板轮询周期。授权 403 表示服务端未记录同意（`consent_required`），401 会清除本地 token。插件启动不等待 api.freepi.ai：模型目录与额度在后台加载，到达后再通知原生选择器刷新。
+
+**广告与上下文。** `freePiAds`（默认 `true`）开启后，插件在 Free Pi 面板顶部展示一张来自 `GET /ads/next?slot=banner` 的广告卡（标题/正文/CTA，点击打开 `click_url`）。卡片只有在真正可见——IntersectionObserver 判定至少 50% 在视口内并持续 1 秒——之后才通过 `POST /ads/impression` 上报曝光；如果广告带 Gravity 的 `imp_url`，宿主会先向 `trygravity.ai/com` 的 https 地址触发曝光像素并带 `imp_fired` 上报，其他域名的 `imp_url` 一律不请求。同一 `click_token` 只上报一次，重新取广告的最短间隔为 10 分钟（与官方 CLI 的 banner 刷新一致）。面板隐藏时不会取广告；卡片不在视口内时不报曝光，等它真正可见后再报。没有投放时显示「赞助位：当前没有投放」，读取失败显示「赞助位：读取失败」，两者都不影响账号与推理。
+
+广告内容只存在于面板的界面状态里：不写入消息、请求体或模型上下文，`x-session-id` 取自当前 DSH 会话。插件不做离屏/隐藏渲染，也不伪造曝光——广告收入按真实展示计费。free-pi 的终端广告属于官方 CLI 的界面；通过 OpenAI 兼容 API 接入时没有终端广告位，若上游未来在 API 响应正文中插入标注的赞助内容，它会作为模型输出出现，插件不会静默删除模型输出。会话内容仍会作为 trace 用于训练，这一点由登录同意覆盖。

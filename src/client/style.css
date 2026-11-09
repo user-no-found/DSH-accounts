@@ -166,3 +166,8 @@ body[data-ds-dark-theme] .cx-codex-icon { filter: brightness(0) invert(1); }
 .cx-device-code code { font-size: 18px; letter-spacing: 2px; font-weight: 600; }
 .cx-budget b { font-variant-numeric: tabular-nums; }
 .cx-opencode-panel .cx-overview .cx-brand { color: var(--cx-accent); }
+
+.cx-consent{border:1px solid var(--cx-border);border-radius:14px;padding:18px;background:var(--cx-surface)}.cx-consent h3{margin:0 0 8px}.cx-consent p{margin:0 0 14px;color:var(--cx-muted);line-height:1.6}.cx-freepi-panel{display:flex;flex-direction:column;gap:18px}
+.cx-ad{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--cx-border);border-left:3px solid var(--cx-accent);border-radius:14px;background:var(--cx-surface)}
+.cx-ad h3{margin:0;font-size:15px}.cx-ad p{margin:0;color:var(--cx-muted);line-height:1.5}
+.cx-ad a{align-self:flex-start;color:var(--cx-accent);font-weight:600;text-decoration:none}.cx-ad a:hover{text-decoration:underline}

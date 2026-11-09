@@ -23,6 +23,8 @@ export interface Config {
   opencodeRefreshSeconds: number
   opencodeModelCacheSeconds: number
   opencodeIncludeFreeModels: boolean
+  freePiEnabled: boolean
+  freePiAds: boolean
   maxRequestImageBytes: number
   requestImagePixelBudget: number
   requestImageMaxBytes: number
@@ -36,8 +38,8 @@ export function resolveConfig(value: unknown): Config {
     'modelCacheSeconds', 'accountRefreshSeconds', 'deepseekRefreshSeconds', 'deepseekTimeoutSeconds',
     'balanceHistoryDays', 'deepseekTopUpUnit', 'streamIdleTimeoutSeconds', 'fallbackContextWindow',
     'fallbackMaxOutputTokens', 'opencodeProvider', 'opencodeServer', 'opencodeClientId', 'opencodeRefreshSeconds',
-    'opencodeModelCacheSeconds', 'opencodeIncludeFreeModels', 'maxRequestImageBytes', 'requestImagePixelBudget',
-    'requestImageMaxBytes', 'maxRequestImages', 'imageOffloadCountQuantum'])
+    'opencodeModelCacheSeconds', 'opencodeIncludeFreeModels', 'freePiEnabled', 'freePiAds', 'maxRequestImageBytes',
+    'requestImagePixelBudget', 'requestImageMaxBytes', 'maxRequestImages', 'imageOffloadCountQuantum'])
   for (const key of Object.keys(input)) if (!allowed.has(key)) throw new Error(`账号插件 config.${key}: 不支持的配置项`)
   const number = (key: string, fallback: number, min: number, max: number): number => {
     const v = input[key] ?? fallback
@@ -56,6 +58,10 @@ export function resolveConfig(value: unknown): Config {
   if (typeof opencodeClientId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeClientId)) throw new Error('账号插件 config.opencodeClientId: 无效客户端标识')
   const includeFree = input.opencodeIncludeFreeModels ?? false
   if (typeof includeFree !== 'boolean') throw new Error('账号插件 config.opencodeIncludeFreeModels: 需要布尔值')
+  const freePiEnabled = input.freePiEnabled ?? true
+  if (typeof freePiEnabled !== 'boolean') throw new Error('账号插件 config.freePiEnabled: 需要布尔值')
+  const freePiAds = input.freePiAds ?? true
+  if (typeof freePiAds !== 'boolean') throw new Error('账号插件 config.freePiAds: 需要布尔值')
   const serverValue = input.opencodeServer ?? 'https://opencode.ai/console'
   if (typeof serverValue !== 'string') throw new Error('账号插件 config.opencodeServer: 需要字符串')
   const opencodeServer = consoleServer(serverValue)
@@ -85,5 +91,7 @@ export function resolveConfig(value: unknown): Config {
     opencodeRefreshSeconds: number('opencodeRefreshSeconds', 300, 30, 86400),
     opencodeModelCacheSeconds: number('opencodeModelCacheSeconds', 60, 0, 86400),
     opencodeIncludeFreeModels: includeFree,
+    freePiEnabled,
+    freePiAds,
   }
 }
