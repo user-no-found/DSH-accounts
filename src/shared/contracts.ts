@@ -30,6 +30,7 @@ export interface AccountView {
   email: string | null
   plan: string | null
   status: 'signed-in' | 'signed-out' | 'pending' | 'error'
+  paused: boolean
   error: string | null
   createdAt: number
   login: LoginView | null

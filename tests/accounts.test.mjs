@@ -97,6 +97,26 @@ test('logout cancels captured inference and clears selection; deletion removes o
   assert.ok((await stat(join(root, b))).isDirectory()); await assert.rejects(manager.capture())
   await manager.select(b); assert.equal((await manager.capture()).id, b)
 })
+test('pausing an account stops routing and polling but preserves its last quota snapshot', async t => {
+  const { manager, rpcs } = await setup(t)
+  const a = await signedIn(manager, rpcs), b = await signedIn(manager, rpcs, '备用账号')
+  await manager.select(a)
+  const lastUsage = manager.snapshot().usage[a]
+  await manager.pause(a, true)
+  assert.equal(manager.snapshot().accounts.find(account => account.id === a).paused, true)
+  assert.equal(manager.snapshot().activeAccountId, b)
+  assert.equal((await manager.capture()).id, b)
+  assert.deepEqual(manager.snapshot().usage[a].limits, lastUsage.limits)
+  await manager.pause(a, false)
+  await manager.select(a)
+  await manager.pause(a, true)
+  await manager.pause(b, true)
+  assert.equal(manager.snapshot().activeAccountId, null)
+  await assert.rejects(manager.capture())
+  await manager.pause(a, false)
+  assert.equal((await manager.capture()).id, a)
+})
+
 test('pending login cancellation closes official process and ignores stale completion', async t => {
   const { manager, rpcs, root } = await setup(t)
   const { id } = await manager.create('待登录')

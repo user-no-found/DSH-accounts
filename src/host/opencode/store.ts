@@ -16,6 +16,7 @@ interface StoredAccount {
   status: StoredStatus
   error: string | null
   createdAt: number
+  paused?: boolean
 }
 interface Registry {
   version: 1
@@ -50,7 +51,8 @@ function parse(value: unknown): Registry {
     }
     return { id, label: name, email: row.email as string | null, orgID: (row.orgID as string | null | undefined) ?? null,
       orgName: row.orgName as string | null,
-      status: row.status as StoredStatus, error: row.error as string | null, createdAt: row.createdAt }
+      status: row.status as StoredStatus, error: row.error as string | null, createdAt: row.createdAt,
+      paused: row.paused === true }
   })
   const active = data.activeAccountId
   if (active !== null && (typeof active !== 'string' || !ids.has(active))) throw new Error('OpenCode 当前账号引用无效')
@@ -75,21 +77,21 @@ export class OpenCodeStore {
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(file, error) }
   }
   snapshot(): { accounts: OpenCodeAccountView[]; activeAccountId: string | null } {
-    return { accounts: this.registry.accounts.map(account => ({ ...account, login: null })), activeAccountId: this.registry.activeAccountId }
+    return { accounts: this.registry.accounts.map(account => ({ ...account, login: null, paused: account.paused === true })), activeAccountId: this.registry.activeAccountId }
   }
   get(id: string): StoredAccount {
     const account = this.registry.accounts.find(item => item.id === id)
     if (!account) throw new Error('OpenCode 账号不存在')
-    return { ...account }
+    return { ...account, paused: account.paused === true }
   }
   async create(name: unknown, maxAccounts: number): Promise<OpenCodeAccountView> {
     const text = label(name), id = randomUUID()
     await this.update(draft => {
       if (draft.accounts.length >= maxAccounts) throw new Error('已达到账号数量上限')
       draft.accounts.push({ id, label: text, email: null, orgID: null, orgName: null, status: 'signed-out',
-        error: null, createdAt: Date.now() })
+        error: null, createdAt: Date.now(), paused: false })
     })
-    return { ...this.get(id), login: null }
+    return { ...this.get(id), paused: this.get(id).paused === true, login: null }
   }
   async edit(id: string, edit: (account: StoredAccount) => void): Promise<void> {
     this.get(id)

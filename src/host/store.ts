@@ -30,11 +30,11 @@ export class AccountStore {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(join(this.root, 'accounts.json'), error)
     }
   }
-  snapshot(): Registry { return structuredClone(this.registry) }
+  snapshot(): Registry { return { ...structuredClone(this.registry), accounts: this.registry.accounts.map(item => ({ ...item, paused: item.paused === true })) } }
   get(id: string): AccountView {
     const item = this.registry.accounts.find(item => item.id === accountId(id))
     if (!item) throw new Error('账号不存在')
-    return structuredClone(item)
+    return { ...structuredClone(item), paused: item.paused === true }
   }
   home(id: string): string { this.get(id); return join(this.root, accountId(id)) }
   async update(edit: (draft: Registry) => void): Promise<void> {

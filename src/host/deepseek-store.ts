@@ -81,7 +81,7 @@ export class DeepSeekStore {
           ? row.history.flatMap(item => { const parsed = sample(item); return parsed ? [parsed] : [] }).slice(-MAX_HISTORY) : []
         keys.push({ id, label: name, fingerprint: row.fingerprint, maskedKey: row.maskedKey, createdAt, status,
           error: optionalText(row.error), checkedAt: optionalInteger(row.checkedAt), updatedAt: optionalInteger(row.updatedAt),
-          available: optionalFlag(row.available), wallets: wallets(row.wallets), history })
+          available: optionalFlag(row.available), wallets: wallets(row.wallets), history, paused: row.paused === true })
       } catch { dropped++ }
     }
     if (dropped) process.emitWarning(`DeepSeek 元数据中有 ${dropped} 个 Key 条目无效，已丢弃。`)
@@ -90,7 +90,7 @@ export class DeepSeekStore {
   snapshot(): DeepSeekKey[] {
     return this.registry.keys.map(key => structuredClone({ id: key.id, label: key.label, maskedKey: key.maskedKey,
       createdAt: key.createdAt, status: key.status, error: key.error, checkedAt: key.checkedAt,
-      updatedAt: key.updatedAt, available: key.available, wallets: key.wallets, history: key.history }))
+      updatedAt: key.updatedAt, available: key.available, wallets: key.wallets, history: key.history, paused: key.paused === true }))
   }
   get(id: string): DeepSeekKey {
     const row = this.snapshot().find(key => key.id === accountId(id))
@@ -121,7 +121,7 @@ export class DeepSeekStore {
       const id = randomUUID()
       draft.keys.push({ id, label: text, fingerprint, maskedKey: `${secret.slice(0, 3)}••••${secret.slice(-4)}`,
         createdAt: Date.now(), status: 'unavailable', error: null, checkedAt: null, updatedAt: null,
-        available: null, wallets: [], history: [] })
+        available: null, wallets: [], history: [], paused: false })
       return id
     })
   }

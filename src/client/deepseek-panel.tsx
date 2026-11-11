@@ -11,8 +11,8 @@ function KeyCard({ entry, busy, command }: { entry: DeepSeekKeyView; busy: boole
   return <article className="cx-account cx-deepseek-key" aria-label={entry.label}>
     <div className="cx-account-head"><div className="cx-account-identity">
       <h3>{entry.label}</h3>
-      <p>{entry.maskedKey}</p></div><span className="cx-status">{entry.status === 'ready' ? '已更新' : entry.status === 'failed' ? '查询失败' : '等待查询'}</span></div>
-    <p className="cx-footnote">DSH 模型配置：{entry.sources.join('、')}</p>
+      <p>{entry.maskedKey}</p></div><span className={`cx-status ${entry.paused ? 'paused' : ''}`}>{entry.paused ? '已暂停' : entry.status === 'ready' ? '已更新' : entry.status === 'failed' ? '查询失败' : '等待查询'}</span></div>
+    <p className="cx-footnote">DSH 模型配置：{entry.sources.join('、')}{entry.paused ? ' · 已暂停余额查询，保留最后一次结果' : ''}</p>
     {entry.error && <p className="cx-notice" role="status">{entry.error}</p>}
     <div className="cx-wallets">{entry.wallets.map(wallet => <div className="cx-wallet" key={wallet.currency}>
       <span>账号可用余额 · {wallet.currency}</span><strong>{money(wallet.total, wallet.currency)}</strong>
@@ -28,7 +28,8 @@ function KeyCard({ entry, busy, command }: { entry: DeepSeekKeyView; busy: boole
       <p className="cx-footnote">按查询间隔归集到结束日期 · {entry.today.timezone}{entry.today.observedSince ? ` · 从 ${formatDateTime(entry.today.observedSince)} 开始观察` : ''}</p>
     </section>
     <p className="cx-footnote">{entry.updatedAt ? `成功更新于 ${formatDateTime(entry.updatedAt)}` : '尚无成功查询'}{entry.available === false ? ' · 官方返回：余额不足以供 API 调用' : ''}</p>
-    <div className="cx-actions"><button disabled={busy} onClick={() => void command('refresh', { id: entry.id })}>刷新余额</button></div>
+    <div className="cx-actions"><button disabled={busy || entry.paused} onClick={() => void command('refresh', { id: entry.id })}>刷新余额</button>
+      <button disabled={busy} onClick={() => void command('pause', { id: entry.id, paused: !entry.paused })}>{entry.paused ? '恢复查询' : '暂停查询'}</button></div>
     <details className="cx-activity"><summary>今日余额变化明细</summary>{entry.today.changes.length ? [...entry.today.changes].reverse().map((change, index) => <div className="cx-balance-change" key={`${change.at}-${change.currency}-${index}`}>
       <span>{formatTime(change.at)} {change.crossesDay ? '· 跨日区间' : ''}</span>
       <p>{money(change.previous, change.currency)} → {money(change.current, change.currency)}</p>

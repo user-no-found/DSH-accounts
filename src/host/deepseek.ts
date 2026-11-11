@@ -64,11 +64,12 @@ export class DeepSeekManager {
     if (this.abort.signal.aborted) return
     await this.sync()
     for (const key of this.snapshot().keys) {
-      if (Date.now() - (key.checkedAt ?? 0) >= this.config.deepseekRefreshSeconds * 1000) void this.refresh(key.id).catch(() => undefined)
+      if (!key.paused && Date.now() - (key.checkedAt ?? 0) >= this.config.deepseekRefreshSeconds * 1000) void this.refresh(key.id).catch(() => undefined)
     }
   }
   async refresh(id: string): Promise<void> {
     if (this.abort.signal.aborted) throw new Error('余额插件已关闭')
+    if (this.store.get(id).paused) throw new Error('该余额账号已暂停查询，请先恢复')
     const held = this.tasks.get(id)
     if (held) return held
     const source = this.sources.get(id)
@@ -92,7 +93,12 @@ export class DeepSeekManager {
     this.tasks.set(id, work)
     try { await work } finally { this.tasks.delete(id) }
   }
-  async refreshAll(): Promise<void> { await Promise.all([...this.sources.keys()].map(id => this.refresh(id))) }
+  async pause(id: string, paused: unknown): Promise<void> {
+    if (typeof paused !== 'boolean') throw new Error('暂停状态无效')
+    this.store.get(id)
+    await this.store.edit(id, row => { row.paused = paused })
+  }
+  async refreshAll(): Promise<void> { await Promise.all([...this.sources.keys()].filter(id => !this.store.get(id).paused).map(id => this.refresh(id))) }
   async close(): Promise<void> {
     clearInterval(this.timer); this.abort.abort()
     await this.syncing

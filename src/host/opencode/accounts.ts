@@ -95,7 +95,7 @@ export class OpenCodeManager {
   poll(): void {
     if (this.closed) return
     for (const account of this.store.snapshot().accounts) {
-      if (account.status !== 'signed-in' || this.refreshing.has(account.id) || this.logins.has(account.id)) continue
+      if (account.paused || account.status !== 'signed-in' || this.refreshing.has(account.id) || this.logins.has(account.id)) continue
       const checked = this.status.get(account.id).checkedAt ?? 0
       if (this.now() - checked < this.config.opencodeRefreshSeconds * 1000) continue
       void this.refreshUsage(account.id).catch(() => undefined)
@@ -103,7 +103,28 @@ export class OpenCodeManager {
   }
   activeAccount(): OpenCodeAccountView | null {
     const snapshot = this.store.snapshot(), id = snapshot.activeAccountId
-    return id === null ? null : snapshot.accounts.find(account => account.id === id) ?? null
+    const current = id === null ? null : snapshot.accounts.find(account => account.id === id) ?? null
+    if (!current) return null
+    if (current.status === 'signed-in' && !current.paused) return current
+    return current.paused ? snapshot.accounts.find(account => account.id !== current.id && account.status === 'signed-in' && !account.paused) ?? null : null
+  }
+  async pause(id: string, paused: unknown): Promise<void> {
+    if (typeof paused !== 'boolean') throw new PublicError('暂停状态无效')
+    this.assertOpen(); id = accountId(id)
+    await this.sequence(id, async () => {
+      const account = this.store.get(id)
+      if (account.status !== 'signed-in' && account.status !== 'signed-out' && account.status !== 'error') throw new PublicError('当前账号不能暂停')
+      await this.store.edit(id, value => { value.paused = paused })
+      if (paused) { this.lifetimes.get(id)?.abort(); this.lifetimes.delete(id); this.availability.invalidate(id) }
+      const snapshot = this.store.snapshot()
+      if (paused && snapshot.activeAccountId === id) {
+        const next = snapshot.accounts.find(value => value.id !== id && value.status === 'signed-in' && !value.paused)
+        await this.store.update(draft => { draft.activeAccountId = next?.id ?? null })
+      } else if (!paused && !snapshot.activeAccountId) {
+        await this.store.update(draft => { draft.activeAccountId = id })
+      }
+      this.changed()
+    })
   }
   snapshot(): OpenCodeSnapshot {
     const current = this.store.snapshot()
@@ -139,6 +160,7 @@ export class OpenCodeManager {
     id = accountId(id)
     await this.sequence(id, async () => {
       if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
+      if (this.store.get(id).paused) throw new PublicError('该账号已暂停使用，请先恢复')
       await this.store.update(draft => { draft.activeAccountId = id })
       this.changed()
     })
@@ -303,6 +325,7 @@ export class OpenCodeManager {
     id = accountId(id)
     this.assertOpen()
     if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
+    if (this.store.get(id).paused) throw new PublicError('账号已暂停使用，请先恢复')
     if (this.refreshing.has(id)) return
     this.refreshing.add(id)
     try {
@@ -350,7 +373,7 @@ export class OpenCodeManager {
   }
   async refreshAll(): Promise<void> {
     this.assertOpen()
-    const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in')
+    const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in' && !account.paused)
     const result = await Promise.allSettled(signedIn.map(account => this.refreshUsage(account.id)))
     if (result.some(item => item.status === 'rejected')) throw new PublicError('部分 OpenCode 账号刷新失败，请查看账号状态')
   }

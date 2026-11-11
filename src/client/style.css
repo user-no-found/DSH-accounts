@@ -171,3 +171,5 @@ body[data-ds-dark-theme] .cx-codex-icon { filter: brightness(0) invert(1); }
 .cx-ad{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--cx-border);border-left:3px solid var(--cx-accent);border-radius:14px;background:var(--cx-surface)}
 .cx-ad h3{margin:0;font-size:15px}.cx-ad p{margin:0;color:var(--cx-muted);line-height:1.5}
 .cx-ad a{align-self:flex-start;color:var(--cx-accent);font-weight:600;text-decoration:none}.cx-ad a:hover{text-decoration:underline}
+
+.cx-status.paused{color:var(--cx-warn,#e7b75b)}

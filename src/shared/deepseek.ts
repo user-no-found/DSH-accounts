@@ -5,7 +5,7 @@ export interface DeepSeekWallet {
 export interface BalanceSample { at: number; wallets: DeepSeekWallet[] }
 export interface DeepSeekKey {
   id: string; label: string; maskedKey: string; createdAt: number
-  status: 'unavailable' | 'ready' | 'failed'; error: string | null
+  status: 'unavailable' | 'ready' | 'failed'; error: string | null; paused: boolean
   checkedAt: number | null; updatedAt: number | null; available: boolean | null
   wallets: DeepSeekWallet[]; history: BalanceSample[]
 }

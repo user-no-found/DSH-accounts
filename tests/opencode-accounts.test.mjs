@@ -54,6 +54,28 @@ test('device sign-in stores the official grant privately and exposes only safe q
   assert.equal(manager.snapshot().modelsState, 'signed-out')
   assert.deepEqual(manager.snapshot().models, [])
 })
+test('pausing an OpenCode account removes it from routing but preserves its last quota view', async t => {
+  const { manager } = await managerFixture(t)
+  await manager.create('主账号'); await manager.create('备用账号')
+  const [first, second] = manager.snapshot().accounts
+  for (const account of [first, second]) {
+    await manager.login(account.id)
+    await until(() => manager.snapshot().accounts.find(value => value.id === account.id).status === 'signed-in')
+  }
+  await manager.select(first.id)
+  const last = manager.snapshot().usage[first.id]
+  await manager.pause(first.id, true)
+  assert.equal(manager.snapshot().accounts.find(value => value.id === first.id).paused, true)
+  assert.equal(manager.snapshot().activeAccountId, second.id)
+  assert.equal((await manager.capture()).id, second.id)
+  assert.deepEqual(manager.snapshot().usage[first.id], last)
+  await manager.pause(second.id, true)
+  assert.equal(manager.snapshot().activeAccountId, null)
+  await assert.rejects(manager.capture())
+  await manager.pause(first.id, false)
+  assert.equal((await manager.capture()).id, first.id)
+})
+
 test('expiring grants rotate through the official refresh grant without losing the account', async t => {
   let now = Date.now(), refreshed = 0
   const handler = async call => {

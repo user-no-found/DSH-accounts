@@ -13,9 +13,10 @@ export async function deepseekApi(manager: DeepSeekManager, request: Request): P
   if (text.length > 8192) return response({ error: '请求内容过大' }, 413)
   try {
     const body = object(JSON.parse(text))
-    if (body.action !== 'refresh' && body.action !== 'refresh-all') return response({ error: '请在 DSH 模型配置中管理 API' }, 400)
+    if (body.action !== 'refresh' && body.action !== 'refresh-all' && body.action !== 'pause') return response({ error: '请在 DSH 模型配置中管理 API' }, 400)
     await manager.sync()
     if (body.action === 'refresh-all') await manager.refreshAll()
+    else if (body.action === 'pause') await manager.pause(accountId(body.id), body.paused)
     else await manager.refresh(accountId(body.id))
     return response(manager.snapshot())
   } catch (error) { return response({ error: publicMessage(error, '操作未完成，请检查 DSH 中的 API 配置和网络后重试。') }, 400) }

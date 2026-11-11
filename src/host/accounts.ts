@@ -60,7 +60,7 @@ export class AccountManager {
   poll(): void {
     for (const account of this.store.snapshot().accounts) {
       const checked = Math.max(this.usage.get(account.id).limits.checkedAt ?? 0, this.lastPoll.get(account.id) ?? 0)
-      if (account.status !== 'signed-in' || this.queues.has(account.id) || this.checking.has(account.id) || Date.now() - checked < this.config.accountRefreshSeconds * 1000) continue
+      if (account.paused || account.status !== 'signed-in' || this.queues.has(account.id) || this.checking.has(account.id) || Date.now() - checked < this.config.accountRefreshSeconds * 1000) continue
       this.checking.add(account.id)
       this.lastPoll.set(account.id, Date.now())
       void (async () => {
@@ -147,7 +147,7 @@ export class AccountManager {
     await this.store.update(draft => {
       if (this.closed) throw new Error('Codex 插件已关闭')
       if (draft.accounts.length >= this.config.maxAccounts) throw new PublicError('已达到账号数量上限')
-      draft.accounts.push({ id, label: text, email: null, plan: null, createdAt: Date.now(), status: 'signed-out', error: null, login: null, models: [] })
+      draft.accounts.push({ id, label: text, email: null, plan: null, createdAt: Date.now(), status: 'signed-out', error: null, login: null, models: [], paused: false })
     })
     this.changed()
     return this.store.get(id)
@@ -159,6 +159,7 @@ export class AccountManager {
   async select(id: string): Promise<void> {
     await this.sequence(id, async () => {
       if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该账号')
+      if (this.store.get(id).paused) throw new PublicError('该账号已暂停使用，请先恢复')
       await this.store.update(draft => { draft.activeAccountId = id }); this.changed()
     })
   }
@@ -249,6 +250,7 @@ export class AccountManager {
     const key = `${id}:${force}:${withUsage}`, held = this.refreshes.get(key)
     if (held) return held
     const work = this.sequence(id, async () => {
+      if (this.store.get(id).paused) throw new Error('账号已暂停使用，请先恢复')
       if (this.store.get(id).login) throw new Error('登录进行中，请先完成或取消')
       try { await this.refreshLocked(id, await this.rpc(id), force, signal, withUsage) }
       catch {
@@ -261,7 +263,7 @@ export class AccountManager {
     try { await work } finally { if (this.refreshes.get(key) === work) this.refreshes.delete(key) }
   }
   async refreshAll(signal?: AbortSignal): Promise<void> {
-    const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in')
+    const signedIn = this.store.snapshot().accounts.filter(account => account.status === 'signed-in' && !account.paused)
     const result = await Promise.allSettled(signedIn.map(account => this.refresh(account.id, signal)))
     if (result.some(item => item.status === 'rejected')) throw new Error('部分账号刷新失败，请查看账号状态')
   }
@@ -273,9 +275,35 @@ export class AccountManager {
       this.changed()
     })
   }
+  private activeUsable(): string | null {
+    const snapshot = this.store.snapshot()
+    const current = snapshot.accounts.find(account => account.id === snapshot.activeAccountId)
+    if (!current) return null
+    if (current.status === 'signed-in' && !current.paused) return current.id
+    return current.paused ? snapshot.accounts.find(account => account.id !== current.id && account.status === 'signed-in' && !account.paused)?.id ?? null : null
+  }
+  async pause(id: string, paused: unknown): Promise<void> {
+    if (typeof paused !== 'boolean') throw new PublicError('暂停状态无效')
+    await this.sequence(id, async () => {
+      const before = this.store.get(id)
+      if (before.status !== 'signed-in' && before.status !== 'signed-out' && before.status !== 'error') throw new PublicError('当前账号不能暂停')
+      await this.store.edit(id, account => { account.paused = paused })
+      if (paused) {
+        this.lifetimes.get(id)?.abort(); this.lifetimes.delete(id)
+      }
+      const snapshot = this.store.snapshot()
+      if (paused && snapshot.activeAccountId === id) {
+        const next = snapshot.accounts.find(account => account.id !== id && account.status === 'signed-in' && !account.paused)
+        await this.store.update(draft => { draft.activeAccountId = next?.id ?? null })
+      } else if (!paused && !snapshot.activeAccountId) {
+        await this.store.update(draft => { draft.activeAccountId = id })
+      }
+      this.changed()
+    })
+  }
   async capture(signal?: AbortSignal): Promise<AccountCapture> {
-    const id = this.store.snapshot().activeAccountId
-    if (!id) throw new PublicError('请在 Codex 账号面板登录并选择一个账号')
+    const id = this.activeUsable()
+    if (!id) throw new PublicError('请先登录并选择一个未暂停的 Codex 账号')
     return this.sequence(id, async () => {
       if (this.store.get(id).status !== 'signed-in') throw new PublicError('当前 Codex 账号需要重新登录')
       const rpc = await this.rpc(id)
@@ -292,8 +320,8 @@ export class AccountManager {
     })
   }
   async models(signal?: AbortSignal): Promise<CodexModel[]> {
-    const id = this.store.snapshot().activeAccountId
-    if (!id || this.store.get(id).status !== 'signed-in') return []
+    const id = this.activeUsable()
+    if (!id || this.store.get(id).status !== 'signed-in' || this.store.get(id).paused) return []
     if (Date.now() - (this.fetched.get(id) ?? 0) >= this.config.modelCacheSeconds * 1000) await this.refresh(id, signal, false, false)
     return this.store.get(id).models
   }

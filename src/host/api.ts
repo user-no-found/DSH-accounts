@@ -20,6 +20,7 @@ export async function accountApi(manager: AccountManager, request: Request): Pro
       switch (body.action) {
         case 'rename': await manager.rename(id, body.label); break
         case 'select': await manager.select(id); break
+        case 'pause': await manager.pause(id, body.paused); break
         case 'login': await manager.login(id, body.method); break
         case 'cancel': await manager.cancel(id); break
         case 'refresh': await manager.refresh(id, request.signal); break

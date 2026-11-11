@@ -24,7 +24,7 @@ function AccountCard({ account, usage, active, busy, command }: {
       }}><input aria-label="新的 OpenCode 账号名称" value={name} onChange={event => setName(event.target.value)} maxLength={80} autoFocus /><button disabled={busy}>保存</button><button type="button" onClick={() => setEditing(false)}>取消</button></form>
         : <h3>{account.label}<button className="cx-icon-button" aria-label={`重命名 ${account.label}`} onClick={() => { setName(account.label); setEditing(true) }} disabled={busy}>✎</button></h3>}
         <p>{account.email ?? '通过 OpenCode Console 设备码登录'}{account.orgName ? ` · ${account.orgName}` : ''}</p></div>
-      <span className={`cx-status ${account.status}`}>{statusText(account.status)}</span></div>
+      <span className={`cx-status ${account.paused ? 'paused' : account.status}`}>{account.paused ? '已暂停' : statusText(account.status)}</span></div>
     {account.error && <p className="cx-notice" role="status">{account.error}</p>}
     {account.login && <div className="cx-login" role="status"><strong>在 OpenCode Console 完成设备授权</strong>
       <div className="cx-device-code"><code>{account.login.userCode}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(account.login!.userCode).catch(() => undefined) }}>复制</button></div>
@@ -32,13 +32,16 @@ function AccountCard({ account, usage, active, busy, command }: {
       <p>授权会绑定当前 workspace；设备码于 {formatDateTime(account.login.expiresAt)} 过期。</p>
       <button onClick={() => void run('cancel')} disabled={busy}>取消登录</button></div>}
     <div className="cx-actions">{account.status === 'signed-in' ? <>
-      <button className={active ? '' : 'cx-primary'} disabled={busy || active} onClick={() => void run('select')}>{active ? '正在使用' : '设为当前账号'}</button>
-      <button onClick={() => void run('refresh')} disabled={busy}>刷新额度</button>
+      {account.paused
+        ? <button className="cx-primary" disabled={busy} onClick={() => void run('pause', { paused: false })}>恢复使用</button>
+        : <button className={active ? '' : 'cx-primary'} disabled={busy || active} onClick={() => void run('select')}>{active ? '正在使用' : '设为当前账号'}</button>}
+      <button onClick={() => void run('refresh')} disabled={busy || account.paused}>刷新额度</button>
+      {!account.paused && <button onClick={() => void run('pause', { paused: true })} disabled={busy}>暂停使用</button>}
       <button onClick={() => void run('logout')} disabled={busy}>退出登录</button>
     </> : account.status !== 'pending' ? <button className="cx-primary" onClick={() => void run('login', { method: 'device' })} disabled={busy}>设备码登录</button> : null}
       <button className="cx-delete" onClick={() => setRemoving(true)} disabled={busy}>删除</button>
     </div>
-    {account.status === 'signed-in' && <OpenCodeUsage usage={usage} busy={busy} refresh={() => void run('refresh')} />}
+    {account.status === 'signed-in' && <>{account.paused && <p className="cx-footnote">已暂停：保留最后一次额度与重置时间，不再自动查询。</p>}<OpenCodeUsage usage={usage} busy={busy || account.paused} refresh={() => void run('refresh')} /></>}
     {removing && <div className="cx-remove" role="alertdialog" aria-label="删除 OpenCode 账号确认"><p>删除「{account.label}」并移除本机保存的登录凭据？</p><div className="cx-actions"><button className="cx-danger" disabled={busy} onClick={() => void run('remove')}>确认删除</button><button onClick={() => setRemoving(false)} disabled={busy}>保留账号</button></div></div>}
   </article>
 }

@@ -65,6 +65,7 @@ export interface OpenCodeAccountView {
   orgID: string | null
   orgName: string | null
   status: 'signed-in' | 'signed-out' | 'pending' | 'error'
+  paused: boolean
   error: string | null
   createdAt: number
   login: OpenCodeLoginView | null
