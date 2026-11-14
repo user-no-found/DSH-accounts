@@ -14,9 +14,8 @@ async function inspect(source: string): Promise<DshSourceView> {
     const info = await stat(source)
     if (!info.isDirectory()) return { source, valid: false, message: '这个路径不是目录。' }
     await stat(join(source, 'build.sh'))
-    await stat(join(source, 'optional'))
     return { source, valid: true, message: '已保存，其他需要 FnDSH 源码的插件会读取这个路径。' }
-  } catch { return { source, valid: false, message: '不是 FnDSH 源码目录：缺少 build.sh 或 optional/。' } }
+  } catch { return { source, valid: false, message: '不是 FnDSH 源码目录：缺少 build.sh。' } }
 }
 async function read(): Promise<DshSourceView> {
   try {

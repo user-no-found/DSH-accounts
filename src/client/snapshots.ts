@@ -49,7 +49,8 @@ export function useSnapshot<T>(path: string, parse: (value: unknown) => T, milli
     try {
       const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...values }) })
       const value = await response.json()
-      if (!response.ok) throw new Error(typeof value.error === 'string' ? value.error : '操作失败')
+      if (!response.ok) throw new Error(typeof value.error === 'string' ? value.error
+        : typeof value.message === 'string' ? value.message : '操作失败')
       if (alive.current) { revision.current++; controller.current?.abort(); commit(read.current(value)) }
       return true
     } catch (failure) { if (alive.current) { operationError.current = true; setError(failure instanceof Error ? failure.message : '操作失败') }; return false }
