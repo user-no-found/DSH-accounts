@@ -10,7 +10,7 @@ export function modelSettings(capture: AccountCapture, model: CodexModel): Model
   const saved = capture.settings?.find(item => item.model === model.id)
   const selected = saved ? { reasoningEffort: saved.reasoningEffort, serviceTier: saved.serviceTier, reasoningSummary: saved.reasoningSummary } : defaults()
   try { return validateSettings(selected, model) }
-  catch { throw new LlmError('已保存的 Codex 请求设置不再适用于当前模型，请同步目录并重新保存', 'CODEX_SETTINGS_UNAVAILABLE') }
+  catch { throw new LlmError('已保存的 Codex 请求设置不再适用于当前模型，请同步目录并重新保存', 'INVALID_CONFIG') }
 }
 export function defaultEffort(model: CodexModel, settings: ModelSettings): string | undefined {
   const selected = settings.reasoningEffort === 'default' ? model.defaultEffort : settings.reasoningEffort

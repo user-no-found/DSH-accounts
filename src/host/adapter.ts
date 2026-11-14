@@ -34,10 +34,10 @@ export function accountProfile(config: Config, capture: AccountCapture, controls
     piProvider: { ...base, id: config.provider, name: `Codex · ${capture.label}`, getModels: () => models,
       streamSimple: (model, context, options) => {
         const target = models.find(item => item.id === model.id)
-        if (!target) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+        if (!target) throw new LlmError('Codex 模型不属于当前账号', 'UNKNOWN_MODEL')
         return base.streamSimple(target, context, { ...options, onPayload: payload => {
         const item = capture.models.find(item => item.id === model.id)
-        if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+        if (!item) throw new LlmError('Codex 模型不属于当前账号', 'UNKNOWN_MODEL')
         const settings = modelSettings(capture, item)
         return requestPayload(payload, item, settings, controls?.model === item.id ? controls.effort : defaultEffort(item, settings))
         } })
@@ -82,17 +82,17 @@ export class CodexAdapter extends LlmAdapter {
     const capture = await this.capture(signal)
     const info = await this.adapter(capture).resolveModel(provider, model, signal)
     const item = capture.models.find(value => value.id === model)
-    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'UNKNOWN_MODEL')
     return describeModel(info, item, modelSettings(capture, item))
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const capture = await this.capture(signal)
     const bound = await this.adapter(capture).prepareCall(provider, model, signal)
     const item = capture.models.find(value => value.id === model)
-    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'MODEL_NOT_FOUND')
+    if (!item) throw new LlmError('Codex 模型不属于当前账号', 'UNKNOWN_MODEL')
     const settings = modelSettings(capture, item)
     return { model: describeModel(bound.model, item, settings), stream: options => {
-      if (options.provider !== provider || options.model !== model) throw new LlmError('Codex 请求与已准备模型不一致', 'MODEL_MISMATCH')
+      if (options.provider !== provider || options.model !== model) throw new LlmError('Codex 请求与已准备模型不一致', 'INVALID_REQUEST')
       const effort = requestEffort(item, settings, options.reasoningEffort)
       return this.adapter(capture, { model, ...effort ? { effort } : {} }).stream({ ...options, reasoningEffort: undefined,
         signal: options.signal ? AbortSignal.any([options.signal, capture.signal]) : capture.signal })

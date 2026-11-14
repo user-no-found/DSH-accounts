@@ -177,7 +177,7 @@ export function opencodeProfile(config: Config, capture: OpenCodeCapture, catalo
   const piProvider: Provider = { ...base, id: config.opencodeProvider, name: providerName, getModels: () => models,
     streamSimple: (model, context, options) => {
       const target = models.find(item => item.id === model.id), source = catalog.find(item => item.id === model.id)
-      if (!target || !source) throw new LlmError('OpenCode 模型不属于当前账号目录', 'MODEL_NOT_FOUND')
+      if (!target || !source) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
       const overlay = consoleOverlayFor(consoleModels?.(source.id), options?.reasoning)
       const merged = withConsoleDefaults(options, overlay) ?? options
       return base.streamSimple(target, context, { ...merged, ...opencodeStreamOptions(source, merged, fallbackSession) })
@@ -223,7 +223,7 @@ export class OpenCodeAdapter extends LlmAdapter {
   private async catalog(): Promise<OpenCodeModel[]> {
     const models = await this.accounts.models()
     if (models.length === 0 && this.accounts.snapshot().modelsState === 'failed') {
-      throw new LlmError(this.accounts.snapshot().modelsError ?? 'OpenCode 账号模型目录不可用', 'ACCOUNT_MODELS_UNAVAILABLE')
+      throw new LlmError(this.accounts.snapshot().modelsError ?? 'OpenCode 账号模型目录不可用', 'DISCOVERY_FAILED')
     }
     return models
   }
@@ -247,18 +247,18 @@ export class OpenCodeAdapter extends LlmAdapter {
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
     const capture = await this.capture(signal), catalog = await this.catalog()
     const item = catalog.find(value => value.id === model)
-    if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'MODEL_NOT_FOUND')
+    if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
     const info = await this.adapter(capture, catalog).resolveModel(provider, model, signal)
     return describeModel(info, item)
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const capture = await this.capture(signal), catalog = await this.catalog()
     const item = catalog.find(value => value.id === model)
-    if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'MODEL_NOT_FOUND')
+    if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
     const bound = await this.adapter(capture, catalog).prepareCall(provider, model, signal)
     return { model: describeModel(bound.model, item), stream: options => {
       if (options.provider !== provider || options.model !== model) {
-        throw new LlmError('OpenCode 请求与已准备模型不一致', 'MODEL_MISMATCH')
+        throw new LlmError('OpenCode 请求与已准备模型不一致', 'INVALID_REQUEST')
       }
       return this.adapter(capture, catalog).stream({ ...options,
         signal: options.signal ? AbortSignal.any([options.signal, capture.signal]) : capture.signal })

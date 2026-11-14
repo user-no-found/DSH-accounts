@@ -36,7 +36,7 @@ export function freepiProfile(config: Config, capture: ReturnType<FreePiManager[
       getModels: () => models,
       streamSimple: (model, context, options) => {
         const target = models.find(item => item.id === model.id)
-        if (!target) throw new LlmError('Free Pi 模型不属于当前目录', 'MODEL_NOT_FOUND')
+        if (!target) throw new LlmError('Free Pi 模型不属于当前目录', 'UNKNOWN_MODEL')
         // free-pi groups traces and enforces its session lease by x-session-id, so send the
         // DSH session identity when the harness supplies one instead of one id for the plugin.
         const sessionId = options?.sessionId ? String(options.sessionId) : capture.sessionId
@@ -72,12 +72,12 @@ export class FreePiAdapter extends LlmAdapter {
   }
   override async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     const capture = this.capture()
-    if (!capture.models.some(item => item.id === model)) throw new LlmError('Free Pi 模型不属于当前目录', 'MODEL_NOT_FOUND')
+    if (!capture.models.some(item => item.id === model)) throw new LlmError('Free Pi 模型不属于当前目录', 'UNKNOWN_MODEL')
     return await this.adapter(capture).resolveModel(provider, model, signal)
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const capture = this.capture()
-    if (!capture.models.some(item => item.id === model)) throw new LlmError('Free Pi 模型不属于当前目录', 'MODEL_NOT_FOUND')
+    if (!capture.models.some(item => item.id === model)) throw new LlmError('Free Pi 模型不属于当前目录', 'UNKNOWN_MODEL')
     return await this.adapter(capture).prepareCall(provider, model, signal)
   }
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {

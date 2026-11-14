@@ -1,6 +1,6 @@
 {
   "name": "@fndsh/dsh-accounts",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "DSH 账号与余额：Codex 官方账号与额度、DeepSeek 余额、OpenCode Go 订阅账号与额度",
   "type": "module",
   "engines": {
@@ -63,13 +63,13 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-attachment": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-settings": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.2-rc.3",
+    "@deepseek-ai/dsh-settings": "0.2.2-rc.3",
     "@earendil-works/pi-ai": "1.4.0",
     "@fndsh/build-config": "file:vendor/fndsh-build-config-0.1.0.tgz",
     "@fndsh/time": "file:vendor/fndsh-time-0.1.0.tgz",
