@@ -544,7 +544,7 @@ packages:
     version: 0.1.0
 
   '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz':
-    resolution: {integrity: sha512-JzhOBUBJD7j/k1m0sFVs1nd1KnFYqUzQfKzDyg9+nDvN+R+QzxYV3U+L9AnDLyF42QdQbG5mKnnyvs5ZiZjmiw==, tarball: file:vendor/fndsh-time-0.1.0.tgz}
+    resolution: {integrity: sha512-0+CL60lMUop/j4b6plF+mqFtBg+qeNOQX/gdWYZZ+wkm9Wb0vBWuLg/lXKUciRBcKksHoxlXv+bUJwIcyfo3Bg==, tarball: file:vendor/fndsh-time-0.1.0.tgz}
     version: 0.1.0
     engines: {node: '>=24.18.0 <25'}
 
