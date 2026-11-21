@@ -1,7 +1,7 @@
 /** Own OpenCode Go accounts, official device sign-in, catalog and allowance refresh. */
 import { join } from 'node:path'
 import type { Config } from '../../config.js'
-import type { OpenCodeAccountView, OpenCodeLoginView, OpenCodeModel, OpenCodeSnapshot } from '../../shared/opencode.js'
+import type { OpenCodeAccountView, OpenCodeModel, OpenCodeSnapshot } from '../../shared/opencode.js'
 import { accountId, label } from '../private-files.js'
 import { PublicError } from '../public-error.js'
 import { AccountQueue } from '../sequencer.js'
@@ -15,28 +15,8 @@ import { consoleServer, OpenCodeAuthError, signedIdentity, startDevice, waitForD
 import type { OpenCodeSecrets } from './secrets.js'
 import { OpenCodeStore } from './store.js'
 import { fetchBudgets, fetchGoUsage, OpenCodeQuotaError, OpenCodeStatus, type UsageLoad } from './usage.js'
-export interface OpenCodeCapture {
-  id: string
-  label: string
-  orgName: string
-  token: string
-  orgID: string | null
-  signal: AbortSignal
-}
-export interface OpenCodeManagerOptions {
-  secrets: OpenCodeSecrets
-  request?: Request
-  now?: () => number
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
-  changed?: () => void
-  /** Combined deadline of one budgets + Go allowance refresh; the official Console client uses 15s. */
-  usageTimeoutMs?: number
-}
-interface ActiveLogin {
-  view: OpenCodeLoginView
-  authorization: DeviceAuthorization
-  controller: AbortController
-}
+export type { OpenCodeCapture, OpenCodeManagerOptions } from './account-types.js'
+import type { ActiveLogin, OpenCodeCapture, OpenCodeManagerOptions } from './account-types.js'
 const message = (error: unknown): string => error instanceof Error && error.message ? error.message.slice(0, 300) : 'OpenCode 操作失败'
 export class OpenCodeManager {
   readonly store: OpenCodeStore
