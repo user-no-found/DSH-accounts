@@ -1,6 +1,6 @@
 {
   "name": "@fndsh/dsh-accounts",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "DSH 账号与余额：Codex 官方账号与额度、DeepSeek 余额、OpenCode Go 订阅账号与额度",
   "type": "module",
   "engines": {

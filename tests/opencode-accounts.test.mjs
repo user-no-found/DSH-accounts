@@ -12,7 +12,7 @@ test('OpenCode settings validate provider identity, server URL, client id and bo
   const config = resolveConfig(base)
   assert.equal(config.opencodeProvider, 'opencode-go-account')
   assert.equal(config.opencodeServer, 'https://opencode.ai/console')
-  assert.equal(config.opencodeIncludeFreeModels, false)
+  assert.equal(config.opencodeIncludeFreeModels, true)
   assert.equal(config.opencodeClientId, 'opencode-cli')
   assert.equal(config.opencodeModelCacheSeconds, 60)
   for (const invalid of [{ opencodeProvider: 'Bad Name' }, { opencodeProvider: 'codex' },
