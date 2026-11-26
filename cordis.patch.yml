@@ -20,4 +20,4 @@
         opencodeClientId: opencode-cli
         opencodeRefreshSeconds: 300
         opencodeModelCacheSeconds: 60
-        opencodeIncludeFreeModels: false
+        opencodeIncludeFreeModels: true
