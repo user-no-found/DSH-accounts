@@ -34,7 +34,7 @@ export class CodexRpc implements Rpc {
   private buffer = ''
   private closed = false
   constructor(home: string, private readonly timeoutMs: number, version: string,
-    command: readonly string[] = [process.execPath, codexPackage().wrapper, '-c', 'cli_auth_credentials_store="file"', '-c', 'analytics.enabled=false', 'app-server', '--listen', 'stdio://']) {
+    command: readonly string[] = [process.execPath, codexPackage().wrapper, '-c', 'cli_auth_credentials_store="file"', '-c', 'analytics.enabled=false', '-c', 'features.plugins=false', 'app-server', '--listen', 'stdio://']) {
     const [file, ...args] = command
     if (!file) throw new Error('Codex executable is missing')
     this.child = spawn(file, args, { cwd: home, env: cleanEnvironment(home), stdio: ['pipe', 'pipe', 'pipe'] })

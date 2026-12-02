@@ -77,8 +77,8 @@ export function OpenCodePanel() {
     {error && <div className="cx-error" role="alert">{error}</div>}
     <div className="cx-columns"><section className="cx-accounts"><div className="cx-section-title"><h2>账号</h2><span>{snapshot ? `${snapshot.accounts.length} 个账号` : '读取中'}</span></div>
       <form className="cx-add" onSubmit={event => { event.preventDefault(); void command('create', { label: name }).then(ok => { if (ok) setName('') }) }}>
-        <input aria-label="OpenCode 账号名称" placeholder="为账号起个名字，例如：个人订阅" value={name} onChange={event => setName(event.target.value)} maxLength={80} disabled={busy} />
-        <button className="cx-primary" disabled={busy || !name.trim()}>＋ 添加账号</button></form>
+        <input aria-label="OpenCode 账号名称" placeholder="为账号起个名字（可留空，登录后使用邮箱）" value={name} onChange={event => setName(event.target.value)} maxLength={80} disabled={busy} />
+        <button className="cx-primary" disabled={busy}>＋ 添加账号</button></form>
       {!snapshot ? <div className="cx-empty">正在读取 OpenCode 账号…</div> : snapshot.accounts.length === 0 ? <div className="cx-empty"><span className="cx-empty-icon">＋</span><h3>连接你的 OpenCode 订阅</h3><p>添加账号后使用设备码登录，授权在 OpenCode Console 官方页面完成。<br />登录后即可查看 Go 额度并用官方模型推理。</p></div>
         : <div className="cx-account-list">{snapshot.accounts.map(account => <AccountCard key={account.id} account={account} usage={snapshot.usage?.[account.id]} active={account.id === snapshot.activeAccountId} busy={busy} command={command} />)}</div>}
     </section><aside className="cx-catalog"><div className="cx-section-title"><h2>官方模型目录</h2><span>{snapshot?.models.length ?? 0}</span></div>

@@ -60,6 +60,8 @@ export interface OpenCodeLoginView {
 export interface OpenCodeAccountView {
   id: string
   label: string
+  /** The label is a generated default; a successful login replaces it with the account email. */
+  autoLabel: boolean
   email: string | null
   /** Console workspace id when the account is signed in to one; null for a personal account. */
   orgID: string | null

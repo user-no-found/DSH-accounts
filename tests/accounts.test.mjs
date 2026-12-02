@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test from 'node:test'
 import { AccountManager } from '../lib/host/accounts.js'
 import { accountApi } from '../lib/host/api.js'
 import { resolveConfig } from '../lib/config.js'
 import { AccountStore, accountId } from '../lib/host/store.js'
 import { FakeRpc, until } from './fixtures/accounts.mjs'
+import { assertPrivateMode } from './fixtures/private-mode.mjs'
 import { SettingsStore } from '../lib/host/settings.js'
 async function setup(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'codex-account-test-'))
   const config = resolveConfig({ dataDirectory: root, ...options })
   const rpcs = new Map()
   const manager = new AccountManager(config, undefined, home => {
-    const rpc = new FakeRpc(home); rpcs.set(home.split('/').at(-1), rpc); return rpc
+    const rpc = new FakeRpc(home); rpcs.set(basename(home), rpc); return rpc
   }, 'test')
   await manager.open()
   t.after(async () => { await manager.close(); await rm(root, { recursive: true, force: true }) })
@@ -24,7 +25,11 @@ async function signedIn(manager, rpcs, name = '隔离测试账号', expiration) 
   const account = await manager.create(name)
   await manager.login(account.id, 'device')
   await rpcs.get(account.id).authorize(expiration)
-  await until(() => manager.snapshot().accounts.find(value => value.id === account.id)?.status === 'signed-in')
+  // Wait for the login handler to finish its catalog/usage work, not only the status write.
+  await until(() => {
+    const value = manager.snapshot().accounts.find(item => item.id === account.id)
+    return value?.status === 'signed-in' && manager.snapshot().usage[account.id]?.limits.status === 'ready'
+  })
   await until(() => manager.snapshot().activeAccountId !== null)
   return account.id
 }
@@ -57,11 +62,27 @@ test('multiple isolated accounts persist safe metadata, rename and switch withou
   assert.equal(after.label, '工作测试重命名')
   const metadata = await readFile(join(root, 'accounts.json'), 'utf8')
   assert.ok(!metadata.includes(before.token)); assert.ok(!metadata.includes('refresh_token')); assert.ok(!metadata.includes('TEST-ONLY'))
-  assert.equal((await stat(root)).mode & 0o777, 0o700)
-  assert.equal((await stat(join(root, 'accounts.json'))).mode & 0o777, 0o600)
-  assert.equal((await stat(join(root, a, 'auth.json'))).mode & 0o777, 0o600)
+  await assertPrivateMode(root, 0o700)
+  await assertPrivateMode(join(root, 'accounts.json'), 0o600)
+  await assertPrivateMode(join(root, a, 'auth.json'), 0o600)
   const reloaded = new AccountStore(root); await reloaded.open()
   assert.equal(reloaded.snapshot().activeAccountId, b); assert.equal(reloaded.get(b).label, '工作测试重命名')
+})
+test('an account added without a name uses the login email as its default name', async t => {
+  const { manager, rpcs } = await setup(t)
+  const account = await manager.create('')
+  assert.equal(account.autoLabel, true)
+  assert.match(account.label, /^Codex 账号 /)
+  await manager.login(account.id, 'device')
+  await rpcs.get(account.id).authorize()
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in')
+  const signedIn = manager.snapshot().accounts[0]
+  assert.equal(signedIn.label, 'fixture@example.invalid')
+  assert.equal(signedIn.autoLabel, true)
+  await manager.rename(account.id, '工作号')
+  const renamed = manager.snapshot().accounts[0]
+  assert.equal(renamed.label, '工作号')
+  assert.equal(renamed.autoLabel, false)
 })
 test('near-expired access tokens refresh once under concurrent captures', async t => {
   const { manager, rpcs } = await setup(t)
@@ -169,7 +190,7 @@ test('model settings are account-scoped, validated, persisted privately and capt
   assert.equal(old.settings[0].reasoningEffort, 'ultra', 'prepared settings stay immutable')
   await manager.select(b); assert.deepEqual((await manager.capture()).settings, [])
   const file = join(root, 'model-settings.json')
-  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  await assertPrivateMode(file, 0o600)
   const reloaded = new SettingsStore(file); await reloaded.open()
   assert.equal(reloaded.get(a, 'fixture-model').reasoningEffort, 'none')
   const reopened = new AccountManager(resolveConfig({ dataDirectory: root }), undefined, home => new FakeRpc(home), 'test')

@@ -9,7 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { mutationOriginAllowed, response } from './http.js'
 import { object } from './protocol-values.js'
 
-export interface DshSourceView { source: string | null; valid: boolean; message: string; deployed?: string[]; errors?: string[] }
+export interface DshSourceView { supported: boolean; source: string | null; valid: boolean; message: string; deployed?: string[]; errors?: string[] }
+/** FnDSH deploys optional sources into its own tree; the Desktop app (Electron or dsh-desktop-host) does not. */
+const desktopHost = (): boolean => process.env.DSH_PROFILE === 'desktop' || 'electron' in process.versions
+  || process.argv.some(argument => /[\\/]dsh-desktop-host[\\/]/.test(argument))
+const sourceDirectorySupported = (): boolean => !desktopHost()
 const stateFile = (): string => join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'host-source.json')
 const packageRoot = (): string => dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const packagesRoot = (): string => {
@@ -20,22 +24,23 @@ const packagesRoot = (): string => {
 }
 
 async function inspect(source: string): Promise<DshSourceView> {
-  if (!source || !isAbsolute(source)) return { source: source || null, valid: false, message: '请输入 DSH 源码目录的绝对路径。' }
+  if (!source || !isAbsolute(source)) return { supported: true, source: source || null, valid: false, message: '请输入 DSH 源码目录的绝对路径。' }
   try {
     const info = await stat(source)
-    if (!info.isDirectory()) return { source, valid: false, message: '这个路径不是目录。' }
+    if (!info.isDirectory()) return { supported: true, source, valid: false, message: '这个路径不是目录。' }
     await stat(join(source, 'build.sh'))
-    return { source, valid: true, message: '已保存，其他需要 DSH 源码的插件会读取这个路径。' }
-  } catch { return { source, valid: false, message: '不是 DSH 源码目录：缺少 build.sh。' } }
+    return { supported: true, source, valid: true, message: '已保存，其他需要 DSH 源码的插件会读取这个路径。' }
+  } catch { return { supported: true, source, valid: false, message: '不是 DSH 源码目录：缺少 build.sh。' } }
 }
 
 async function read(): Promise<DshSourceView> {
+  if (!sourceDirectorySupported()) return { supported: false, source: null, valid: false, message: '' }
   try {
     const value = JSON.parse(await readFile(stateFile(), 'utf8')) as { source?: unknown }
     return inspect(typeof value.source === 'string' ? value.source : '')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { source: null, valid: false, message: '共享路径记录无法读取。' }
-    return { source: null, valid: false, message: '' }
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { supported: true, source: null, valid: false, message: '共享路径记录无法读取。' }
+    return { supported: true, source: null, valid: false, message: '' }
   }
 }
 
@@ -114,13 +119,14 @@ export async function dshSourceApi(request: Request): Promise<Response> {
   try {
     if (request.method === 'GET') return response(await read())
     if (request.method !== 'POST') return response({ error: '不支持的请求方法' }, 405)
+    if (!sourceDirectorySupported()) return response({ error: '当前环境不需要 DSH 源码同步' }, 400)
     if (!mutationOriginAllowed(request)) return response({ error: '请求来源无效' }, 403)
     if (!request.headers.get('content-type')?.startsWith('application/json')) return response({ error: '需要 JSON 请求' }, 415)
     const body = object(JSON.parse(await request.text()))
     if (body.action !== 'save' && body.action !== 'clear') return response({ error: '操作无效' }, 400)
     if (body.action === 'clear') {
       await rm(stateFile(), { force: true })
-      return response({ source: null, valid: false, message: '' } satisfies DshSourceView)
+      return response({ supported: true, source: null, valid: false, message: '' } satisfies DshSourceView)
     }
     if (typeof body.source !== 'string' || !body.source.trim()) return response({ error: '请输入 FnDSH 源码目录' }, 400)
     const source = resolve(body.source.trim()), view = await inspect(source)

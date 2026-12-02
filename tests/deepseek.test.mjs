@@ -7,6 +7,7 @@ import { DeepSeekManager } from '../lib/host/deepseek.js'
 import { deepseekApi } from '../lib/host/deepseek-api.js'
 import { fetchBalance, parseBalance } from '../lib/host/deepseek-protocol.js'
 import { resolveConfig } from '../lib/config.js'
+import { assertPrivateMode } from './fixtures/private-mode.mjs'
 
 const secret = 'sk-synthetic-fixture-only-123456789'
 const balance = total => ({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: total, granted_balance: '1.0000', topped_up_balance: '9.0000' }] })
@@ -43,9 +44,9 @@ test('DSH Keys are discovered without copying secrets and duplicate routes share
   assert.ok(!JSON.stringify(manager.snapshot()).includes(secret))
   assert.ok(!JSON.stringify(manager.snapshot()).includes('fingerprint'))
   const path = join(root, 'deepseek')
-  assert.equal((await stat(path)).mode & 0o777, 0o700)
+  await assertPrivateMode(path, 0o700)
   await assert.rejects(stat(join(path, 'keys')), { code: 'ENOENT' })
-  assert.equal((await stat(join(path, 'balances.json'))).mode & 0o777, 0o600)
+  await assertPrivateMode(join(path, 'balances.json'), 0o600)
   assert.ok(!(await readFile(join(path, 'balances.json'), 'utf8')).includes(secret))
   sources.push({ label: '相同 Key', provider: 'deepseek', secret })
   await manager.sync()

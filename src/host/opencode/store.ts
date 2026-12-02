@@ -9,6 +9,8 @@ export type StoredStatus = 'signed-in' | 'signed-out' | 'error' | 'pending'
 interface StoredAccount {
   id: string
   label: string
+  /** The label is a generated default; a successful login replaces it with the account email. */
+  autoLabel: boolean
   email: string | null
   /** Console workspace id; null for a personal account, and absent in files written before it was stored. */
   orgID: string | null
@@ -25,6 +27,13 @@ interface Registry {
 }
 const empty = (): Registry => ({ version: 1, activeAccountId: null, accounts: [] })
 const statuses: readonly StoredStatus[] = ['signed-in', 'signed-out', 'error', 'pending']
+/** Placeholder for an account the user added without a name; login replaces it with the email. */
+function defaultLabel(accounts: readonly StoredAccount[]): string {
+  const taken = new Set(accounts.map(item => item.label))
+  let index = accounts.length + 1
+  while (taken.has(`OpenCode 账号 ${index}`)) index++
+  return `OpenCode 账号 ${index}`
+}
 function parse(value: unknown): Registry {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('OpenCode 账号文件格式无效')
   const data = value as Record<string, unknown>
@@ -34,6 +43,7 @@ function parse(value: unknown): Registry {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('OpenCode 账号条目格式无效')
     const row = raw as Record<string, unknown>
     const id = accountId(row.id), name = label(row.label)
+    if (row.autoLabel !== undefined && typeof row.autoLabel !== 'boolean') throw new Error('OpenCode 账号字段无效')
     if (ids.has(id)) throw new Error('OpenCode 账号条目重复')
     ids.add(id)
     if (!statuses.includes(row.status as StoredStatus)) throw new Error('OpenCode 账号状态无效')
@@ -49,7 +59,7 @@ function parse(value: unknown): Registry {
       && (typeof row.orgID !== 'string' || !row.orgID || row.orgID.length > 4096)) {
       throw new Error('OpenCode 账号字段无效')
     }
-    return { id, label: name, email: row.email as string | null, orgID: (row.orgID as string | null | undefined) ?? null,
+    return { id, label: name, autoLabel: row.autoLabel === true, email: row.email as string | null, orgID: (row.orgID as string | null | undefined) ?? null,
       orgName: row.orgName as string | null,
       status: row.status as StoredStatus, error: row.error as string | null, createdAt: row.createdAt,
       paused: row.paused === true }
@@ -77,19 +87,20 @@ export class OpenCodeStore {
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(file, error) }
   }
   snapshot(): { accounts: OpenCodeAccountView[]; activeAccountId: string | null } {
-    return { accounts: this.registry.accounts.map(account => ({ ...account, login: null, paused: account.paused === true })), activeAccountId: this.registry.activeAccountId }
+    return { accounts: this.registry.accounts.map(account => ({ ...account, autoLabel: account.autoLabel === true, login: null, paused: account.paused === true })), activeAccountId: this.registry.activeAccountId }
   }
   get(id: string): StoredAccount {
     const account = this.registry.accounts.find(item => item.id === id)
     if (!account) throw new Error('OpenCode 账号不存在')
-    return { ...account, paused: account.paused === true }
+    return { ...account, autoLabel: account.autoLabel === true, paused: account.paused === true }
   }
   async create(name: unknown, maxAccounts: number): Promise<OpenCodeAccountView> {
-    const text = label(name), id = randomUUID()
+    const text = name === undefined || name === null || (typeof name === 'string' && !name.trim()) ? null : label(name)
+    const id = randomUUID()
     await this.update(draft => {
       if (draft.accounts.length >= maxAccounts) throw new Error('已达到账号数量上限')
-      draft.accounts.push({ id, label: text, email: null, orgID: null, orgName: null, status: 'signed-out',
-        error: null, createdAt: Date.now(), paused: false })
+      draft.accounts.push({ id, label: text ?? defaultLabel(draft.accounts), autoLabel: text === null,
+        email: null, orgID: null, orgName: null, status: 'signed-out', error: null, createdAt: Date.now(), paused: false })
     })
     return { ...this.get(id), paused: this.get(id).paused === true, login: null }
   }

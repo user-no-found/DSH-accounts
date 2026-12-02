@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { assertPrivateMode } from './fixtures/private-mode.mjs'
 import { AccountStatus } from '../lib/host/account-status.js'
 const id = '11111111-1111-4111-9111-111111111111'
 const limits = { rateLimits: { limitId: 'codex', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 2000000000 } },
@@ -18,7 +19,7 @@ test('quota cache survives restart with private permissions and only restores se
   assert.equal(reloaded.get(id).limits.cached, true)
   assert.equal(reloaded.get(id).activity.value.daily[0].tokens, 20)
   assert.equal(reloaded.get('different-account').limits.value, null)
-  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  await assertPrivateMode(file, 0o600)
   assert.ok(!(await readFile(file, 'utf8')).includes('access_token'))
   await assert.rejects(reloaded.consume(id, { request: async method => method === 'account/rateLimits/read'
     ? { rateLimits: {}, rateLimitResetCredits: { availableCount: 0, credits: [] } } : activity }, crypto.randomUUID(), 'fixture-card'), /未查到/)

@@ -7,8 +7,8 @@ import { CodexRpc, cleanEnvironment, codexPackage } from '../lib/host/rpc.js'
 test('official package initializes and reports no inherited credentials in a fresh isolated home', async t => {
   const home = await mkdtemp(join(tmpdir(), 'codex-official-test-'))
   const rpc = new CodexRpc(home, 15000, 'test')
-  t.after(async () => { await rpc.close(); await rm(home, { recursive: true, force: true }) })
-  assert.equal(codexPackage().version, '0.163.0')
+  t.after(async () => { await rpc.close(); await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
+  assert.equal(codexPackage().version, '0.173.0')
   const result = await rpc.request('account/read', { refreshToken: false })
   assert.equal(result.account, null)
 })

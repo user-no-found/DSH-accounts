@@ -54,6 +54,20 @@ test('device sign-in stores the official grant privately and exposes only safe q
   assert.equal(manager.snapshot().modelsState, 'signed-out')
   assert.deepEqual(manager.snapshot().models, [])
 })
+test('an OpenCode account added without a name uses the login email after sign-in', async t => {
+  const { manager } = await managerFixture(t)
+  await manager.create('')
+  const [account] = manager.snapshot().accounts
+  assert.equal(account.autoLabel, true)
+  assert.match(account.label, /^OpenCode 账号 /)
+  await manager.login(account.id)
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in')
+  assert.equal(manager.snapshot().accounts[0].label, 'fixture@example.invalid')
+  assert.equal(manager.snapshot().accounts[0].autoLabel, true)
+  await manager.rename(account.id, '工作号')
+  assert.equal(manager.snapshot().accounts[0].label, '工作号')
+  assert.equal(manager.snapshot().accounts[0].autoLabel, false)
+})
 test('pausing an OpenCode account removes it from routing but preserves its last quota view', async t => {
   const { manager } = await managerFixture(t)
   await manager.create('主账号'); await manager.create('备用账号')
@@ -89,7 +103,8 @@ test('expiring grants rotate through the official refresh grant without losing t
   await manager.create('轮换账号')
   const [account] = manager.snapshot().accounts
   await manager.login(account.id)
-  await until(() => manager.snapshot().accounts[0].status === 'signed-in')
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in' && manager.snapshot().activeAccountId === account.id
+    && manager.snapshot().usage[account.id].status === 'ready' && manager.snapshot().modelsState === 'ready')
   now += 3_600_000
   const capture = await manager.capture()
   assert.equal(refreshed, 1)
