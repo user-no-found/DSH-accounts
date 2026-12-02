@@ -22,6 +22,13 @@ export interface AccountCapture {
   signal: AbortSignal
   settings: ModelPreference[]
 }
+/** Placeholder for an account the user added without a name; login replaces it with the email. */
+function defaultLabel(accounts: readonly AccountView[]): string {
+  const taken = new Set(accounts.map(item => item.label))
+  let index = accounts.length + 1
+  while (taken.has(`Codex 账号 ${index}`)) index++
+  return `Codex 账号 ${index}`
+}
 export class AccountManager {
   readonly store: AccountStore
   readonly codexVersion: string
@@ -143,18 +150,20 @@ export class AccountManager {
     return rpc
   }
   async create(name: unknown): Promise<AccountView> {
-    const text = label(name), id = randomUUID()
+    const text = name === undefined || name === null || (typeof name === 'string' && !name.trim()) ? null : label(name)
+    const id = randomUUID()
     await this.store.update(draft => {
       if (this.closed) throw new Error('Codex 插件已关闭')
       if (draft.accounts.length >= this.config.maxAccounts) throw new PublicError('已达到账号数量上限')
-      draft.accounts.push({ id, label: text, email: null, plan: null, createdAt: Date.now(), status: 'signed-out', error: null, login: null, models: [], paused: false })
+      draft.accounts.push({ id, label: text ?? defaultLabel(draft.accounts), autoLabel: text === null,
+        email: null, plan: null, createdAt: Date.now(), status: 'signed-out', error: null, login: null, models: [], paused: false })
     })
     this.changed()
     return this.store.get(id)
   }
   async rename(id: string, name: unknown): Promise<void> {
     const text = label(name)
-    await this.store.edit(id, account => { account.label = text }); this.changed()
+    await this.store.edit(id, account => { account.label = text; account.autoLabel = false }); this.changed()
   }
   async select(id: string): Promise<void> {
     await this.sequence(id, async () => {
@@ -230,6 +239,7 @@ export class AccountManager {
       value.status = 'signed-in'; value.login = null; value.error = null
       value.email = typeof account.email === 'string' ? account.email : null
       value.plan = typeof account.planType === 'string' ? account.planType : null
+      if (value.autoLabel && value.email) value.label = value.email
     })
     const statusTask = withUsage ? this.usage.refresh(id, rpc, signal) : undefined
     let catalogFailed = false

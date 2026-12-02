@@ -19,6 +19,7 @@ export class AccountStore {
       const ids = new Set<string>()
       for (const item of value.accounts) {
         accountId(item.id); label(item.label)
+        if (item.autoLabel !== undefined && typeof item.autoLabel !== 'boolean') throw new Error('账号元数据格式无效')
         if (ids.has(item.id) || !['signed-in', 'signed-out', 'pending', 'error'].includes(item.status) || !Array.isArray(item.models)) throw new Error('账号元数据格式无效')
         ids.add(item.id)
         item.login = null
@@ -30,11 +31,11 @@ export class AccountStore {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(join(this.root, 'accounts.json'), error)
     }
   }
-  snapshot(): Registry { return { ...structuredClone(this.registry), accounts: this.registry.accounts.map(item => ({ ...item, paused: item.paused === true })) } }
+  snapshot(): Registry { return { ...structuredClone(this.registry), accounts: this.registry.accounts.map(item => ({ ...item, autoLabel: item.autoLabel === true, paused: item.paused === true })) } }
   get(id: string): AccountView {
     const item = this.registry.accounts.find(item => item.id === accountId(id))
     if (!item) throw new Error('账号不存在')
-    return { ...structuredClone(item), paused: item.paused === true }
+    return { ...structuredClone(item), autoLabel: item.autoLabel === true, paused: item.paused === true }
   }
   home(id: string): string { this.get(id); return join(this.root, accountId(id)) }
   async update(edit: (draft: Registry) => void): Promise<void> {

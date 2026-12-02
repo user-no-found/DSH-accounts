@@ -1,6 +1,6 @@
 /** Explicitly synthetic account/RPC fixture; never contacts OpenAI. */
 import { writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 export const model = { id: 'fixture-model', model: 'fixture-model', displayName: '隔离测试模型', description: '仅供测试',
   supportedReasoningEfforts: [{ reasoningEffort: 'none' }, { reasoningEffort: 'low' }, { reasoningEffort: 'high' }, { reasoningEffort: 'ultra' }],
   defaultReasoningEffort: 'low', inputModalities: ['text', 'image'], isDefault: true,
@@ -37,7 +37,7 @@ export class FakeRpc {
     this.notify('account/login/completed', { loginId: this.loginId, success: true })
   }
   async persist(expiration) {
-    await writeFile(join(this.home, 'auth.json'), JSON.stringify({ tokens: { access_token: fakeToken(this.home.split('/').at(-1), expiration), refresh_token: 'synthetic-refresh-token' } }), { mode: 0o600 })
+    await writeFile(join(this.home, 'auth.json'), JSON.stringify({ tokens: { access_token: fakeToken(basename(this.home), expiration), refresh_token: 'synthetic-refresh-token' } }), { mode: 0o600 })
   }
   async request(method, params) {
     if (this.closed) throw new Error('fixture RPC closed')
@@ -54,7 +54,7 @@ export class FakeRpc {
         secondary: { usedPercent: 65, windowDurationMins: 10080, resetsAt: 2000500000 },
         credits: { hasCredits: false, unlimited: false, balance: '0' } },
         rateLimitResetCredits: { availableCount: this.resetOutcomes.size ? 0 : 1, credits: this.resetOutcomes.size ? [] : [{
-          id: 'card-' + this.home.split('/').at(-1), status: 'available', resetType: 'codexRateLimits', grantedAt: 1700000000, expiresAt: null,
+          id: 'card-' + basename(this.home), status: 'available', resetType: 'codexRateLimits', grantedAt: 1700000000, expiresAt: null,
         }] } }
       case 'account/usage/read': return { summary: { lifetimeTokens: 1200, peakDailyTokens: null, currentStreakDays: 1, longestStreakDays: null }, dailyUsageBuckets: [{ startDate: '2026-10-25', tokens: 1200 }] }
       case 'account/rateLimitResetCredit/consume':

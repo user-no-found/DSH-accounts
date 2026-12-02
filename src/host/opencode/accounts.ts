@@ -131,7 +131,7 @@ export class OpenCodeManager {
     this.assertOpen()
     id = accountId(id)
     await this.sequence(id, async () => {
-      await this.store.edit(id, account => { account.label = label(name) })
+      await this.store.edit(id, account => { account.label = label(name); account.autoLabel = false })
       this.changed()
     })
   }
@@ -199,6 +199,7 @@ export class OpenCodeManager {
       await this.store.edit(id, account => {
         account.status = 'signed-in'; account.email = identity.email; account.orgID = identity.orgID
         account.orgName = identity.orgName; account.error = null
+        if (account.autoLabel && account.email) account.label = account.email
       })
       await this.store.update(draft => { draft.activeAccountId ??= id })
       return true

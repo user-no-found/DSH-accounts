@@ -27,6 +27,8 @@ export interface LoginView {
 export interface AccountView {
   id: string
   label: string
+  /** The label is a generated default; a successful login replaces it with the account email. */
+  autoLabel: boolean
   email: string | null
   plan: string | null
   status: 'signed-in' | 'signed-out' | 'pending' | 'error'

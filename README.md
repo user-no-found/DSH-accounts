@@ -7,11 +7,13 @@
 ## 登录与使用
 
 1. 在 DSH 插件页安装 `.tgz` 归档，启用后打开侧栏「账号与余额」，选择 Codex。
-2. 输入账号名称并添加账号，点击「设备码登录」，在 OpenAI 官方页面完成授权。首次使用可能需要在 ChatGPT 安全设置中开启设备码登录。
+2. 输入账号名称（可留空，登录成功后自动使用账号邮箱）并添加账号，点击「设备码登录」，在 OpenAI 官方页面完成授权。首次使用可能需要在 ChatGPT 安全设置中开启设备码登录。
 3. 授权成功后首个账号自动成为当前账号；其他账号通过「设为当前账号」切换。
 4. 在 DSH 会话的原生模型选择器中选择 `Codex · 账号名称` 及模型。插件不会修改现有会话的模型或默认提供方。
 
 也可选择「浏览器登录」。官方回调位于运行 DSH 主机的 localhost；浏览器在另一台电脑时应使用设备码，或由用户自行建立官方文档说明的 SSH 回调转发。
+
+「DSH」分类只在 FnDSH 显示，用于共享 DSH 源码目录；DSH Desktop 不显示该入口。
 
 账号可重命名、刷新状态、同步模型、退出及删除。退出和删除会中止该账号正在进行的请求；删除还会移除该账号的插件专属本地目录。手动切换只影响后续请求，已经准备的请求始终保持原账号。不会因请求失败自动切换到其他账号。
 
@@ -39,7 +41,7 @@
 
 ## OpenCode Go
 
-选择「OpenCode」，添加账号后使用「设备码登录」：插件向 OpenCode Console 请求官方设备码，你在 `opencode.ai/console/device` 授权，插件轮询完成登录并绑定当前 workspace。登录授权保存在 DSH 凭据服务，账号卡片只显示名称、邮箱、workspace 与登录状态。个人账号若不属于任何 workspace，`/api/orgs` 为空时仍保留登录（workspace 与 workspace 名称为空），只是不查询 Go 额度与 Console 预算。
+选择「OpenCode」，添加账号后使用「设备码登录」：插件向 OpenCode Console 请求官方设备码，你在 `opencode.ai/console/device` 授权，插件轮询完成登录并绑定当前 workspace。账号名称可留空，登录成功后自动使用账号邮箱作为名称。登录授权保存在 DSH 凭据服务，账号卡片只显示名称、邮箱、workspace 与登录状态。个人账号若不属于任何 workspace，`/api/orgs` 为空时仍保留登录（workspace 与 workspace 名称为空），只是不查询 Go 额度与 Console 预算。
 
 可用模型来自登录账号的 OpenCode Console 配置（`GET {console}/api/v2/config`，带账号凭据，有 workspace 时再带 `x-org-id`），并与官方目录 `GET https://opencode.ai/inference/go/v1/models` 交叉得到协议、上下文、思考档位与价格；Console 返回 404 表示没有 Console 配置，此时继续使用完整官方目录而不是判为无模型。未登录或账号没有 Go 权限时不显示模型。Console 的 `provider.use` 策略与模型 `disabled` 标记会被遵循；Console 要求重新 SSO 时，面板显示官方入口 `{console}/auth/sso/<connectionId>/start?redirectTo=...`，不把账号登出。
 
