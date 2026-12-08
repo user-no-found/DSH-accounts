@@ -227,41 +227,48 @@ export function parseCatalog(value: unknown, options: { includeFree: boolean; ho
   const data = object(value).data
   if (!Array.isArray(data) || data.length > MAX_MODELS) throw new Error('OpenCode 模型目录格式无效')
   const models = new Map<string, OpenCodeModel>()
+  let parsed = 0
+  const failures: string[] = []
   for (const raw of data) {
-    const entry = object(raw)
-    if (entry.type !== undefined && entry.type !== 'chat') continue
-    const id = entry.id, name = entry.name
-    if (typeof id !== 'string' || !id || id.length > 200 || typeof name !== 'string' || !name || name.length > 200) {
-      throw new Error('OpenCode 模型条目格式无效')
-    }
-    const api = object(entry.api)
-    const family = Object.keys(API_FAMILIES).find(key => api[key] !== undefined)
-    if (family === undefined) continue
-    const endpoint = object(api[family])
-    const limit = object(entry.limit)
-    const modalities = object(entry.modalities).input
-    if (!Array.isArray(modalities) || !modalities.includes('text')) throw new Error('OpenCode 模型输入类型无效')
-    const input: ('text' | 'image')[] = ['text']
-    if (modalities.some(value => typeof value === 'string' && value.startsWith('image/'))) input.push('image')
-    const base = cost(entry.cost), priced = entry.cost === undefined ? undefined : object(entry.cost).text
-    const info = reasoning(entry.capabilities === undefined ? undefined : object(entry.capabilities).reasoning)
-    const bounds = inputLimits(limit)
-    const model: OpenCodeModel = {
-      id, name, description: typeof entry.description === 'string' ? entry.description.slice(0, 2000) : '',
-      api: API_FAMILIES[family], baseUrl: baseUrl(endpoint, options.host), input,
-      efforts: info.efforts, defaultEffort: info.defaultEffort,
-      toggle: info.toggle, budget: info.budget, defaultEnabled: info.defaultEnabled,
-      contextWindow: positive(limit.context, '模型上下文长度', MAX_LIMIT),
-      maxTokens: positive(limit.output, '模型输出上限', 4_000_000),
-      inputLimit: bounds.inputLimit, inputLimits: bounds.inputLimits,
-      cost: base, costTiers: costTiers(entry.cost, base), costMultipliers: costMultipliers(entry.cost),
-      compatibility: compatibility(endpoint.compatibility),
-      // Only entries that declare a text price can be classified; an unpriced entry stays selectable.
-      free: priced !== undefined && base.input === 0 && base.output === 0,
-    }
-    if (!options.includeFree && model.free) continue
-    if (!models.has(id)) models.set(id, model)
+    try {
+      const entry = object(raw)
+      if (entry.type !== undefined && entry.type !== 'chat') continue
+      const id = entry.id, name = entry.name
+      if (typeof id !== 'string' || !id || id.length > 200 || typeof name !== 'string' || !name || name.length > 200) {
+        throw new Error('OpenCode 模型条目格式无效')
+      }
+      const api = object(entry.api)
+      const family = Object.keys(API_FAMILIES).find(key => api[key] !== undefined)
+      if (family === undefined) continue
+      const endpoint = object(api[family])
+      const limit = object(entry.limit)
+      const modalities = object(entry.modalities).input
+      if (!Array.isArray(modalities) || !modalities.includes('text')) throw new Error('OpenCode 模型输入类型无效')
+      const input: ('text' | 'image')[] = ['text']
+      if (modalities.some(value => typeof value === 'string' && value.startsWith('image/'))) input.push('image')
+      const base = cost(entry.cost), priced = entry.cost === undefined ? undefined : object(entry.cost).text
+      const info = reasoning(entry.capabilities === undefined ? undefined : object(entry.capabilities).reasoning)
+      const bounds = inputLimits(limit)
+      const model: OpenCodeModel = {
+        id, name, description: typeof entry.description === 'string' ? entry.description.slice(0, 2000) : '',
+        api: API_FAMILIES[family], baseUrl: baseUrl(endpoint, options.host), input,
+        efforts: info.efforts, defaultEffort: info.defaultEffort,
+        toggle: info.toggle, budget: info.budget, defaultEnabled: info.defaultEnabled,
+        contextWindow: positive(limit.context, '模型上下文长度', MAX_LIMIT),
+        maxTokens: positive(limit.output, '模型输出上限', MAX_LIMIT),
+        inputLimit: bounds.inputLimit, inputLimits: bounds.inputLimits,
+        cost: base, costTiers: costTiers(entry.cost, base), costMultipliers: costMultipliers(entry.cost),
+        compatibility: compatibility(endpoint.compatibility),
+        // Only entries that declare a text price can be classified; an unpriced entry stays selectable.
+        free: priced !== undefined && base.input === 0 && base.output === 0,
+      }
+      parsed++
+      if (!options.includeFree && model.free) continue
+      if (!models.has(id)) models.set(id, model)
+    } catch (error) { failures.push(error instanceof Error ? error.message : String(error)) }
   }
+  // One unreadable entry must not hide every model the Console still serves; report it only when none parsed.
+  if (parsed === 0 && failures.length > 0) throw new Error(failures[0])
   return [...models.values()]
 }
 /** The catalog is served from the inference origin shared with the Console. */

@@ -64,6 +64,15 @@ test('catalog rejects malformed entries, reasoning controls, prices and protocol
   assert.equal(dropped.length, 1)
   assert.deepEqual(dropped[0].costMultipliers, [])
 })
+test('one unreadable entry does not hide the rest of the live catalog', () => {
+  const base = modelsPayload.data[0]
+  const mixed = parseCatalog({ data: [base, { ...base, id: 'broken-limit', limit: { context: 1000, output: 0 } }] }, options)
+  assert.deepEqual(mixed.map(entry => entry.id), ['fixture-chat'])
+  // A model may advertise exactly 4 Mi tokens; the cap follows the 20 M context bound.
+  const wide = parseCatalog({ data: [{ ...base, limit: { context: 4_194_304, output: 4_194_304 } }] }, options)
+  assert.equal(wide[0].maxTokens, 4_194_304)
+  assert.throws(() => parseCatalog({ data: [null] }, options))
+})
 test('catalog fetch reports the official HTTP status instead of inventing models', async () => {
   assert.equal(modelsUrl('https://opencode.ai/console'), 'https://opencode.ai/inference/go/v1/models')
   const { request, calls } = fakeFetch(() => modelsPayload)
