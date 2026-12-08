@@ -1,12 +1,13 @@
 /** Bind official account snapshots to the public Harness message/stream adapter. */
 import type { Context } from '@deepseek-ai/cordis'
-import { requestImageDimensions, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { LlmAdapter, LlmError, resolveRetryPolicy, type GenerateOptions, type PreparedAdapterCall, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import type { Model, ModelThinkingLevel, ThinkingLevelMap } from '@earendil-works/pi-ai'
 import type { Config } from '../config.js'
 import type { AccountManager, AccountCapture } from './accounts.js'
+import { requestImageTarget } from './image-target.js'
 import { defaultEffort, describeModel, modelSettings, requestEffort, requestPayload } from './request-options.js'
 
 const levels: ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -30,7 +31,8 @@ export function accountProfile(config: Config, capture: AccountCapture, controls
     streamIdleTimeoutMs: config.streamIdleTimeoutSeconds * 1000,
     maxRequestImageBytes: config.maxRequestImageBytes, maxRequestImages: config.maxRequestImages,
     imageOffloadCountQuantum: config.imageOffloadCountQuantum, requestImagePixelBudget: config.requestImagePixelBudget,
-    requestImageMaxBytes: config.requestImageMaxBytes, retryPolicy: resolveRetryPolicy(undefined, 'codex.retryPolicy'),
+    maxImageBytes: config.requestImageMaxBytes, requestImageBudgetCount: config.requestImageBudgetCount,
+    retryPolicy: resolveRetryPolicy(undefined, 'codex.retryPolicy'),
     piProvider: { ...base, id: config.provider, name: `Codex · ${capture.label}`, getModels: () => models,
       streamSimple: (model, context, options) => {
         const target = models.find(item => item.id === model.id)
@@ -55,7 +57,7 @@ export class CodexAdapter extends LlmAdapter {
     return { id: provider, name: account ? `Codex · ${account.label}` : 'Codex 账号' }
   }
   override imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef) {
-    return { ...requestImageDimensions(image.width, image.height, this.config.requestImagePixelBudget), maxBytes: this.config.requestImageMaxBytes }
+    return requestImageTarget(this.config, image)
   }
   override async listModels(provider: string) {
     return (await this.accounts.models()).map(model => ({ provider, id: model.id, name: model.name, inputModalities: model.input }))
