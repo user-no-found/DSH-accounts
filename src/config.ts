@@ -26,6 +26,7 @@ export interface Config {
   maxRequestImageBytes: number
   requestImagePixelBudget: number
   requestImageMaxBytes: number
+  requestImageBudgetCount: number
   maxRequestImages: number
   imageOffloadCountQuantum: number
 }
@@ -37,7 +38,8 @@ export function resolveConfig(value: unknown): Config {
     'balanceHistoryDays', 'deepseekTopUpUnit', 'streamIdleTimeoutSeconds', 'fallbackContextWindow',
     'fallbackMaxOutputTokens', 'opencodeProvider', 'opencodeServer', 'opencodeClientId', 'opencodeRefreshSeconds',
     'opencodeModelCacheSeconds', 'opencodeIncludeFreeModels', 'maxRequestImageBytes',
-    'requestImagePixelBudget', 'requestImageMaxBytes', 'maxRequestImages', 'imageOffloadCountQuantum'])
+    'requestImagePixelBudget', 'requestImageMaxBytes', 'requestImageBudgetCount', 'maxRequestImages',
+    'imageOffloadCountQuantum'])
   for (const key of Object.keys(input)) if (!allowed.has(key)) throw new Error(`账号插件 config.${key}: 不支持的配置项`)
   const number = (key: string, fallback: number, min: number, max: number): number => {
     const v = input[key] ?? fallback
@@ -48,6 +50,9 @@ export function resolveConfig(value: unknown): Config {
   if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(provider)) throw new Error('账号插件 config.provider: 无效提供方标识')
   if (number('imageOffloadCountQuantum', 10, 1, 1000) > number('maxRequestImages', 50, 1, 1000)) {
     throw new Error('账号插件 config.imageOffloadCountQuantum: 不能大于 maxRequestImages')
+  }
+  if (number('requestImageBudgetCount', 20, 1, 1000) * 4 > number('maxRequestImageBytes', 20971520, 1024, 104857600)) {
+    throw new Error('账号插件 config.requestImageBudgetCount: 每份预算至少需要 4 字节')
   }
   const opencodeProvider = input.opencodeProvider ?? 'opencode-go-account'
   if (typeof opencodeProvider !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(opencodeProvider)) throw new Error('账号插件 config.opencodeProvider: 无效提供方标识')
@@ -77,6 +82,7 @@ export function resolveConfig(value: unknown): Config {
     maxRequestImageBytes: number('maxRequestImageBytes', 20971520, 1024, 104857600),
     requestImagePixelBudget: number('requestImagePixelBudget', 4194304, 65536, 16777216),
     requestImageMaxBytes: number('requestImageMaxBytes', 1048576, 1024, 20971520),
+    requestImageBudgetCount: number('requestImageBudgetCount', 20, 1, 1000),
     maxRequestImages: number('maxRequestImages', 50, 1, 1000),
     imageOffloadCountQuantum: number('imageOffloadCountQuantum', 10, 1, 1000),
     opencodeProvider,

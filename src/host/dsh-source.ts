@@ -1,8 +1,7 @@
 /** One shared FnDSH source directory; saving it also deploys installed plugin optional payloads. */
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { chmod, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { constants, existsSync } from 'node:fs'
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -39,27 +38,32 @@ async function read(): Promise<DshSourceView> {
   }
 }
 
+const excluded = new Set(['.git', '.cache', 'tasks'])
 async function paths(root: string, base = root, out: string[] = []): Promise<string[]> {
   for (const entry of (await readdir(root, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name === '.git' || entry.name === '.cache' || entry.name === 'tasks') continue
+    if (excluded.has(entry.name)) continue
     const path = join(root, entry.name)
+    if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) throw new Error('可选源码不能包含链接或特殊文件。')
     if (entry.isDirectory()) await paths(path, base, out)
     else out.push(relative(base, path))
   }
   return out
 }
-async function hash(root: string, entries?: readonly string[]): Promise<string> {
+async function hash(root: string, entries: readonly string[]): Promise<string> {
   const digest = createHash('sha256')
-  for (const entry of entries ?? await paths(root)) {
-    digest.update(entry).update('\0')
-    try { digest.update(await readFile(join(root, entry))) } catch { digest.update('missing') }
-    digest.update('\0')
+  for (const entry of entries) {
+    let current = root
+    for (const part of entry.split(/[\\/]/)) {
+      current = join(current, part)
+      if ((await lstat(current)).isSymbolicLink()) throw new Error('目标包含符号链接，请手动检查。')
+    }
+    digest.update(entry).update('\0').update(await readFile(current)).update('\0')
   }
   return digest.digest('hex')
 }
-function git(root: string, args: string[]): string {
-  return execFileSync('git', ['-C', root, '-c', 'user.name=FnDSH Optional Installer',
-    '-c', 'user.email=optional@localhost', ...args], { encoding: 'utf8', timeout: 20000 }).trim()
+async function existing(path: string): Promise<Awaited<ReturnType<typeof lstat>> | undefined> {
+  try { return await lstat(path) }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error }
 }
 async function payloads(root: string): Promise<{ id: string; path: string }[]> {
   const result: { id: string; path: string }[] = []
@@ -81,29 +85,38 @@ async function payloads(root: string): Promise<{ id: string; path: string }[]> {
   }
   return result
 }
-/** Replace each installed optional target with its current payload and an independent Git repository. */
+/** Create missing optional payloads; existing content and Git metadata are never replaced. */
 export async function deployOptional(source: string, root = packagesRoot()): Promise<{ deployed: string[]; skipped: string[]; errors: string[] }> {
   const deployed: string[] = [], skipped: string[] = [], errors: string[] = []
+  const directory = join(await realpath(source), 'optional')
+  const info = await existing(directory)
+  if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new Error('optional 必须是实际目录，不能是链接。')
+  if (!info) await mkdir(directory, { mode: 0o700 })
   for (const payload of await payloads(root)) {
-    const target = join(source, 'optional', `FnDSHOptional-${payload.id}`)
+    const target = join(directory, `FnDSHOptional-${payload.id}`)
     try {
       const files = await paths(payload.path), digest = await hash(payload.path, files)
-      try {
-        if (await hash(target, files) === digest) { skipped.push(payload.id); continue }
-      } catch { /* target missing or unreadable: replace it */ }
-      await rm(target, { recursive: true, force: true })
-      await mkdir(target, { recursive: true, mode: 0o700 })
-      await cp(payload.path, target, { recursive: true, force: false })
-      await rm(join(target, '.git'), { recursive: true, force: true })
-      await rm(join(target, '.cache'), { recursive: true, force: true })
-      await rm(join(target, 'tasks'), { recursive: true, force: true })
-      git(target, ['init', '-b', 'main'])
-      git(target, ['remote', 'add', 'origin', `https://github.com/user-no-found/FnDSHOptional-${payload.id}.git`])
-      git(target, ['add', '-A'])
-      git(target, ['commit', '-m', `Install latest ${payload.id} optional payload`])
-      const marker = join(source, 'optional', `.FnDSHOptional-${payload.id}.installed.json`)
+      const targetInfo = await existing(target)
+      if (targetInfo) {
+        if (targetInfo.isDirectory() && !targetInfo.isSymbolicLink()) {
+          try {
+            if (await hash(target, files) === digest) { skipped.push(payload.id); continue }
+          } catch { /* Missing, unreadable or linked files are conflicts, never permission to replace. */ }
+        }
+        throw new Error('目标已存在且内容不一致；未作修改，请手动检查并合并可选源码。')
+      }
+      const marker = join(directory, `.FnDSHOptional-${payload.id}.installed.json`)
+      if (await existing(marker)) throw new Error('目标缺失但投放记录已存在；未作修改，请手动检查。')
+      // Exclusive reservation also rejects a target created by another request after inspection.
+      await mkdir(target, { mode: 0o700 })
+      for (const file of files) {
+        const output = join(target, file)
+        await mkdir(dirname(output), { recursive: true })
+        await copyFile(join(payload.path, file), output, constants.COPYFILE_EXCL)
+      }
+      if (await hash(target, files) !== digest) throw new Error('投放内容校验失败；保留目标供人工检查。')
       await writeFile(marker, JSON.stringify({ source, payload: payload.id, payloadHash: digest, installedAt: new Date().toISOString() }, null, 2) + '\n',
-        { mode: 0o600 })
+        { mode: 0o600, flag: 'wx' })
       deployed.push(payload.id)
     } catch (error) { errors.push(`${payload.id}: ${error instanceof Error ? error.message : String(error)}`) }
   }
@@ -137,6 +150,6 @@ export async function dshSourceApi(request: Request): Promise<Response> {
     const message = names.length
       ? `已保存并同步可选源码：${names.join('、')}${deployed.errors.length ? `；失败：${deployed.errors.join('；')}` : ''}`
       : `已保存。${deployed.errors.length ? `可选源码同步失败：${deployed.errors.join('；')}` : '没有发现带可选源码的已安装插件。'}`
-    return response({ ...view, message, deployed: deployed.deployed, errors: deployed.errors })
+    return response({ ...view, message, deployed: deployed.deployed, errors: deployed.errors }, deployed.errors.length ? 409 : 200)
   } catch { return response({ error: 'FnDSH 源码路径保存失败' }, 400) }
 }

@@ -1,7 +1,7 @@
 /** Bind OpenCode Go accounts to the public Harness message/stream adapter. */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { requestImageDimensions, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { LlmAdapter, LlmError, ReasoningEffortId, resolveRetryPolicy, type GenerateOptions,
   type LlmResolvedModelInfo, type PreparedAdapterCall, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter, type ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
@@ -11,6 +11,7 @@ import type { Config } from '../../config.js'
 import type { OpenCodeApi, OpenCodeModel } from '../../shared/opencode.js'
 import { mergeOverlay, type OpenCodeConsoleModel, type OpenCodeModelOverlay } from './account-config.js'
 import { effortId } from '../request-options.js'
+import { requestImageTarget } from '../image-target.js'
 import type { OpenCodeCapture, OpenCodeManager } from './accounts.js'
 const levels: ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 /** Identifies the calling harness to the official gateway; the CLI sends its own app name here. */
@@ -188,7 +189,8 @@ export function opencodeProfile(config: Config, capture: OpenCodeCapture, catalo
     streamIdleTimeoutMs: config.streamIdleTimeoutSeconds * 1000,
     maxRequestImageBytes: config.maxRequestImageBytes, maxRequestImages: config.maxRequestImages,
     imageOffloadCountQuantum: config.imageOffloadCountQuantum, requestImagePixelBudget: config.requestImagePixelBudget,
-    requestImageMaxBytes: config.requestImageMaxBytes, retryPolicy: resolveRetryPolicy(undefined, 'opencode-go.retryPolicy'),
+    maxImageBytes: config.requestImageMaxBytes, requestImageBudgetCount: config.requestImageBudgetCount,
+    retryPolicy: resolveRetryPolicy(undefined, 'opencode-go.retryPolicy'),
     piProvider, modelErrors: new Map(), configuredMaxTokens: new Map() }
 }
 function describeModel(info: LlmResolvedModelInfo, model: OpenCodeModel): LlmResolvedModelInfo {
@@ -212,8 +214,7 @@ export class OpenCodeAdapter extends LlmAdapter {
     return { id: provider, name: account ? `OpenCode Go · ${account.label}` : 'OpenCode Go' }
   }
   override imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef) {
-    return { ...requestImageDimensions(image.width, image.height, this.config.requestImagePixelBudget),
-      maxBytes: this.config.requestImageMaxBytes }
+    return requestImageTarget(this.config, image)
   }
   override async listModels(provider: string) {
     if (!this.accounts.activeAccount()) return []

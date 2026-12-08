@@ -77,6 +77,12 @@ OpenCode 账号元数据在数据目录的 `opencode/accounts.json`，官方额�
 
 启动时若元数据文件无法解析，插件会把该文件改名为 `<原名>.corrupt-<时间戳>` 并以空状态继续，只降级受影响的服务，不阻断其他分类的账号面板；损坏备份保留在数据目录中，便于人工检查。
 
+## DSH 源码目录与可选源码
+
+“保存并同步”保存共享源码路径，并检查已安装插件携带的可选源码。只向缺少的 `optional/FnDSHOptional-<feature>` 目录投放；已有目标与随包文件相同则跳过，内容不一致、文件缺失或含链接时报告冲突，不覆盖或删除任何已有文件。原有额外文件与 Git 历史保持不变；投放不初始化 Git、不自动提交或推送。
+
+更新已有可选源码需要用户先手动检查和合并。冲突响应为 HTTP 409；共享路径仍已保存，其他插件可以读取。首次投放失败时保留目标供检查，不自动清理不完整目录。
+
 ## 开发
 
 需要 `package.json` 指定的 Node.js 和 pnpm。首次克隆后运行：
@@ -128,7 +134,7 @@ corepack pnpm pack --pack-destination output
 
 Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；今日收支日期和所有额度/重置/更新时间统一使用东八区（`Asia/Shanghai`），`balanceTimezone` 不再作为独立配置；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
 
-图片预算同样可覆盖：`maxRequestImageBytes` 默认 20971520（整次请求）、`requestImagePixelBudget` 默认 4194304（单图总像素）、`requestImageMaxBytes` 默认 1048576（单图编码目标），单位除像素外均为字节。
+图片预算同样可覆盖：`maxRequestImageBytes` 默认 20971520（整次请求）、`requestImagePixelBudget` 默认 4194304（单图总像素）、`requestImageMaxBytes` 默认 1048576（单图编码目标）、`requestImageBudgetCount` 默认 20（把整次请求预算分成多少份来限制单图，与保留张数无关），单位除像素外均为字节。单图硬上限取 `requestImageMaxBytes` 与按预算份数分摊后的较小值，编码目标等于该硬上限。
 `maxRequestImages` 控制每次请求最多保留的图片数量（默认 50）；`imageOffloadCountQuantum` 控制数量溢出时的卸载步长（默认 10，不能大于上限）。
 
 ## 官方参考
