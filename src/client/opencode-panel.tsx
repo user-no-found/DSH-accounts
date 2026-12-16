@@ -12,12 +12,12 @@ function parse(value: unknown): OpenCodeSnapshot {
     || !('usage' in value) || typeof value.usage !== 'object' || value.usage === null) throw new Error('OpenCode 数据格式无效')
   return value as OpenCodeSnapshot
 }
-function AccountCard({ account, usage, active, busy, command }: {
-  account: OpenCodeAccountView; usage: OpenCodeUsageView | undefined; active: boolean; busy: boolean; command: Command
+function AccountCard({ account, usage, busy, command }: {
+  account: OpenCodeAccountView; usage: OpenCodeUsageView | undefined; busy: boolean; command: Command
 }) {
   const [name, setName] = useState(account.label), [editing, setEditing] = useState(false), [removing, setRemoving] = useState(false)
   const run = (action: string, values: Record<string, unknown> = {}) => command(action, { ...values, id: account.id })
-  return <article className={`cx-account ${active ? 'selected' : ''}`} aria-label={account.label}>
+  return <article className="cx-account" aria-label={account.label}>
     <div className="cx-account-head"><div className="cx-avatar">{account.label.slice(0, 1).toUpperCase()}</div>
       <div className="cx-account-identity">{editing ? <form onSubmit={event => {
         event.preventDefault(); void run('rename', { label: name }).then(ok => { if (ok) setEditing(false) })
@@ -32,9 +32,7 @@ function AccountCard({ account, usage, active, busy, command }: {
       <p>授权会绑定当前 workspace；设备码于 {formatDateTime(account.login.expiresAt)} 过期。</p>
       <button onClick={() => void run('cancel')} disabled={busy}>取消登录</button></div>}
     <div className="cx-actions">{account.status === 'signed-in' ? <>
-      {account.paused
-        ? <button className="cx-primary" disabled={busy} onClick={() => void run('pause', { paused: false })}>恢复使用</button>
-        : <button className={active ? '' : 'cx-primary'} disabled={busy || active} onClick={() => void run('select')}>{active ? '正在使用' : '设为当前账号'}</button>}
+      {account.paused && <button className="cx-primary" disabled={busy} onClick={() => void run('pause', { paused: false })}>恢复使用</button>}
       <button onClick={() => void run('refresh')} disabled={busy || account.paused}>刷新额度</button>
       {!account.paused && <button onClick={() => void run('pause', { paused: true })} disabled={busy}>暂停使用</button>}
       <button onClick={() => void run('logout')} disabled={busy}>退出登录</button>
@@ -45,7 +43,7 @@ function AccountCard({ account, usage, active, busy, command }: {
     {removing && <div className="cx-remove" role="alertdialog" aria-label="删除 OpenCode 账号确认"><p>删除「{account.label}」并移除本机保存的登录凭据？</p><div className="cx-actions"><button className="cx-danger" disabled={busy} onClick={() => void run('remove')}>确认删除</button><button onClick={() => setRemoving(false)} disabled={busy}>保留账号</button></div></div>}
   </article>
 }
-const price = (value: number): string => `$${value.toFixed(2)}`
+const price = (value: number): string => `$${value.toFixed(4).replace(/\.?0+$/, '')}`
 const factor = (value: number): string => Number.isInteger(value) ? String(value) : value.toFixed(2)
 function PriceLine({ model }: { model: OpenCodeModel }) {
   const base = model.cost
@@ -69,10 +67,10 @@ function ModelCard({ model }: { model: OpenCodeModel }) {
 export function OpenCodePanel() {
   const { snapshot, error, busy, command } = useSnapshot('api/fndsh-accounts/opencode', parse, 2500)
   const [name, setName] = useState('')
-  const active = snapshot?.accounts.find(account => account.id === snapshot.activeAccountId)
+  const providers = snapshot?.providers.length ?? 0
   return <section className="cx-opencode-panel">
     <header className="cx-header"><div><h2>OpenCode</h2><p>OpenCode Go 订阅账号、官方额度与官方模型目录。</p></div><button onClick={() => void command('refresh-all')} disabled={busy}>↻ 刷新全部额度</button></header>
-    <section className="cx-overview" aria-label="当前 OpenCode 账号"><div className="cx-brand">OC</div><div><span>当前模型提供方</span><h2>{active?.label ?? (snapshot ? '连接你的 OpenCode 订阅' : '正在读取账号…')}</h2><p>{active ? `${active.orgName ?? 'OpenCode workspace'} · ${active.email ?? 'OpenCode Console'}` : snapshot ? '登录后，Go 模型会出现在 DSH 原生模型选择器中。' : '正在读取本机保存的 OpenCode 账号。'}</p></div><span className="cx-provider">{snapshot?.provider ?? 'OpenCode Go'}</span>
+    <section className="cx-overview" aria-label="OpenCode 模型提供方"><div className="cx-brand">OC</div><div><span>模型提供方</span><h2>{snapshot ? (providers ? `${providers} 个已登录账号` : '连接你的 OpenCode 订阅') : '正在读取账号…'}</h2><p>{snapshot ? (providers ? '每个已登录账号独立出现在 DSH 模型选择器中，无需切换当前账号；资源与用量按账号分别显示。' : '登录后，Go 模型会出现在 DSH 原生模型选择器中。') : '正在读取本机保存的 OpenCode 账号。'}</p></div><span className="cx-provider">{providers ? `${providers} 个提供方` : snapshot?.provider ?? 'OpenCode Go'}</span>
       {snapshot?.usageURL && <a className="cx-open" href={snapshot.usageURL} target="_blank" rel="noopener noreferrer">Console 用量页 ↗</a>}</section>
     {error && <div className="cx-error" role="alert">{error}</div>}
     <div className="cx-columns"><section className="cx-accounts"><div className="cx-section-title"><h2>账号</h2><span>{snapshot ? `${snapshot.accounts.length} 个账号` : '读取中'}</span></div>
@@ -80,12 +78,12 @@ export function OpenCodePanel() {
         <input aria-label="OpenCode 账号名称" placeholder="为账号起个名字（可留空，登录后使用邮箱）" value={name} onChange={event => setName(event.target.value)} maxLength={80} disabled={busy} />
         <button className="cx-primary" disabled={busy}>＋ 添加账号</button></form>
       {!snapshot ? <div className="cx-empty">正在读取 OpenCode 账号…</div> : snapshot.accounts.length === 0 ? <div className="cx-empty"><span className="cx-empty-icon">＋</span><h3>连接你的 OpenCode 订阅</h3><p>添加账号后使用设备码登录，授权在 OpenCode Console 官方页面完成。<br />登录后即可查看 Go 额度并用官方模型推理。</p></div>
-        : <div className="cx-account-list">{snapshot.accounts.map(account => <AccountCard key={account.id} account={account} usage={snapshot.usage?.[account.id]} active={account.id === snapshot.activeAccountId} busy={busy} command={command} />)}</div>}
+        : <div className="cx-account-list">{snapshot.accounts.map(account => <AccountCard key={account.id} account={account} usage={snapshot.usage?.[account.id]} busy={busy} command={command} />)}</div>}
     </section><aside className="cx-catalog"><div className="cx-section-title"><h2>官方模型目录</h2><span>{snapshot?.models.length ?? 0}</span></div>
       {snapshot?.modelsError && <p className="cx-notice" role="status">{snapshot.modelsError}
         {snapshot.modelsErrorURL && <> · <a href={snapshot.modelsErrorURL} target="_blank" rel="noopener noreferrer">重新进行 SSO 登录 ↗</a></>}</p>}
       {snapshot?.models.length ? <div className="cx-model-list">{snapshot.models.map(model => <ModelCard key={model.id} model={model} />)}</div>
-        : <div className="cx-empty"><span className="cx-empty-icon">◇</span><h3>{snapshot?.modelsState === 'failed' ? '无法读取可用模型' : snapshot?.modelsState === 'loading' ? '读取账号可用模型…' : snapshot?.activeAccountId ? '当前账号没有可用的 Go 模型' : '登录后获取可用模型'}</h3><p>{snapshot?.modelsState === 'loading' ? '正在读取 OpenCode Console 账号配置。' : '可用模型由登录账号的 OpenCode Console 配置决定，未登录不显示。'}</p></div>}
+        : <div className="cx-empty"><span className="cx-empty-icon">◇</span><h3>{snapshot?.modelsState === 'failed' ? '无法读取可用模型' : snapshot?.modelsState === 'loading' ? '读取账号可用模型…' : snapshot?.primaryAccountId ? '没有可用的 Go 模型' : '登录后获取可用模型'}</h3><p>{snapshot?.modelsState === 'loading' ? '正在读取 OpenCode Console 账号配置。' : '可用模型由登录账号的 OpenCode Console 配置决定，未登录不显示。'}</p></div>}
       <p className="cx-footnote">可用模型来自登录账号的 OpenCode Console 配置，并与官方 Go 目录交叉得到上下文与思考档位；免费模型默认不在此列出。</p>
     </aside></div>
     <footer className="cx-footer"><span>登录通过 OpenCode Console 设备码完成，凭据保存在 DSH 凭据服务</span><span>推理请求直接发往 OpenCode 官方 Go 网关</span></footer>

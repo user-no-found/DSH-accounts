@@ -23,9 +23,19 @@ interface StoredAccount {
 interface Registry {
   version: 1
   activeAccountId: string | null
+  /** Account that keeps the configured base provider id for sessions recorded before per-account providers. */
+  primaryAccountId: string | null
   accounts: StoredAccount[]
 }
-const empty = (): Registry => ({ version: 1, activeAccountId: null, accounts: [] })
+const empty = (): Registry => ({ version: 1, activeAccountId: null, primaryAccountId: null, accounts: [] })
+function oldest(accounts: readonly { id: string; createdAt: number }[]): string | null {
+  let best: { id: string; createdAt: number } | undefined
+  for (const account of accounts) {
+    if (best === undefined || account.createdAt < best.createdAt
+      || account.createdAt === best.createdAt && account.id < best.id) best = account
+  }
+  return best?.id ?? null
+}
 const statuses: readonly StoredStatus[] = ['signed-in', 'signed-out', 'error', 'pending']
 /** Placeholder for an account the user added without a name; login replaces it with the email. */
 function defaultLabel(accounts: readonly StoredAccount[]): string {
@@ -66,7 +76,12 @@ function parse(value: unknown): Registry {
   })
   const active = data.activeAccountId
   if (active !== null && (typeof active !== 'string' || !ids.has(active))) throw new Error('OpenCode 当前账号引用无效')
-  return { version: 1, activeAccountId: active as string | null, accounts }
+  const primary = data.primaryAccountId
+  if (primary !== undefined && primary !== null && (typeof primary !== 'string' || !ids.has(primary))) {
+    throw new Error('OpenCode 主提供方账号引用无效')
+  }
+  return { version: 1, activeAccountId: active as string | null,
+    primaryAccountId: primary === undefined ? (active as string | null) ?? oldest(accounts) : primary as string | null, accounts }
 }
 export class OpenCodeStore {
   private registry = empty()
@@ -86,8 +101,9 @@ export class OpenCodeStore {
       }
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') await quarantine(file, error) }
   }
-  snapshot(): { accounts: OpenCodeAccountView[]; activeAccountId: string | null } {
-    return { accounts: this.registry.accounts.map(account => ({ ...account, autoLabel: account.autoLabel === true, login: null, paused: account.paused === true })), activeAccountId: this.registry.activeAccountId }
+  snapshot(): { accounts: OpenCodeAccountView[]; activeAccountId: string | null; primaryAccountId: string | null } {
+    return { accounts: this.registry.accounts.map(account => ({ ...account, autoLabel: account.autoLabel === true, login: null, paused: account.paused === true })),
+      activeAccountId: this.registry.activeAccountId, primaryAccountId: this.registry.primaryAccountId }
   }
   get(id: string): StoredAccount {
     const account = this.registry.accounts.find(item => item.id === id)
@@ -101,6 +117,7 @@ export class OpenCodeStore {
       if (draft.accounts.length >= maxAccounts) throw new Error('已达到账号数量上限')
       draft.accounts.push({ id, label: text ?? defaultLabel(draft.accounts), autoLabel: text === null,
         email: null, orgID: null, orgName: null, status: 'signed-out', error: null, createdAt: Date.now(), paused: false })
+      draft.primaryAccountId ??= id
     })
     return { ...this.get(id), paused: this.get(id).paused === true, login: null }
   }
@@ -113,6 +130,7 @@ export class OpenCodeStore {
     await this.update(draft => {
       draft.accounts = draft.accounts.filter(account => account.id !== id)
       if (draft.activeAccountId === id) draft.activeAccountId = null
+      if (draft.primaryAccountId === id) draft.primaryAccountId = null
     })
   }
   async update(edit: (draft: Registry) => void): Promise<void> {

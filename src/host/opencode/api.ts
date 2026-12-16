@@ -19,7 +19,6 @@ export async function opencodeApi(manager: OpenCodeManager, request: Request): P
       const id = accountId(body.id)
       switch (body.action) {
         case 'rename': await manager.rename(id, body.label); break
-        case 'select': await manager.select(id); break
         case 'pause': await manager.pause(id, body.paused); break
         case 'login': if (body.method !== undefined && body.method !== 'device') throw new PublicError('登录方式无效'); await manager.login(id); break
         case 'cancel': await manager.cancel(id); break

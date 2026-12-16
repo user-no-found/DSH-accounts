@@ -138,8 +138,11 @@ export interface OpenCodeUsageView {
 export type OpenCodeModelsState = 'signed-out' | 'loading' | 'ready' | 'failed'
 export interface OpenCodeSnapshot {
   accounts: OpenCodeAccountView[]
-  activeAccountId: string | null
+  /** Account that keeps the configured base provider id for older saved model selections. */
+  primaryAccountId: string | null
   provider: string
+  /** Signed-in accounts currently routed as separate model providers. */
+  providers: { provider: string; accountId: string; label: string }[]
   /** Models the signed-in workspace can use, derived from its official Console config. */
   models: OpenCodeModel[]
   modelsState: OpenCodeModelsState

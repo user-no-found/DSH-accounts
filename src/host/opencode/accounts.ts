@@ -69,8 +69,7 @@ export class OpenCodeManager {
     this.timer = setInterval(() => this.poll(), Math.min(60, this.config.opencodeRefreshSeconds) * 1000)
     this.timer.unref()
     void this.refreshCatalog().catch(() => undefined)
-    const active = this.activeAccount()
-    if (active?.status === 'signed-in') void this.availability.refresh(active.id).catch(() => undefined)
+    for (const account of this.routingAccounts()) void this.availability.refresh(account.id).catch(() => undefined)
   }
   poll(): void {
     if (this.closed) return
@@ -81,12 +80,22 @@ export class OpenCodeManager {
       void this.refreshUsage(account.id).catch(() => undefined)
     }
   }
-  activeAccount(): OpenCodeAccountView | null {
-    const snapshot = this.store.snapshot(), id = snapshot.activeAccountId
-    const current = id === null ? null : snapshot.accounts.find(account => account.id === id) ?? null
-    if (!current) return null
-    if (current.status === 'signed-in' && !current.paused) return current
-    return current.paused ? snapshot.accounts.find(account => account.id !== current.id && account.status === 'signed-in' && !account.paused) ?? null : null
+  /** Signed-in accounts that currently own a model provider route. */
+  routingAccounts(): OpenCodeAccountView[] {
+    return this.store.snapshot().accounts.filter(account => account.status === 'signed-in' && !account.paused)
+  }
+  /** Stable provider route for one account; the earliest account keeps the legacy base id. */
+  providerId(accountId: string): string {
+    return this.store.snapshot().primaryAccountId === accountId
+      ? this.config.opencodeProvider : `${this.config.opencodeProvider}-${accountId}`
+  }
+  accountForProvider(provider: string): OpenCodeAccountView | null {
+    const current = this.store.snapshot(), base = this.config.opencodeProvider
+    const id = provider === base ? current.primaryAccountId
+      : provider.startsWith(`${base}-`) ? provider.slice(base.length + 1) : null
+    if (id === null) return null
+    const account = current.accounts.find(item => item.id === id) ?? null
+    return account?.status === 'signed-in' && !account.paused ? account : null
   }
   async pause(id: string, paused: unknown): Promise<void> {
     if (typeof paused !== 'boolean') throw new PublicError('暂停状态无效')
@@ -96,13 +105,6 @@ export class OpenCodeManager {
       if (account.status !== 'signed-in' && account.status !== 'signed-out' && account.status !== 'error') throw new PublicError('当前账号不能暂停')
       await this.store.edit(id, value => { value.paused = paused })
       if (paused) { this.lifetimes.get(id)?.abort(); this.lifetimes.delete(id); this.availability.invalidate(id) }
-      const snapshot = this.store.snapshot()
-      if (paused && snapshot.activeAccountId === id) {
-        const next = snapshot.accounts.find(value => value.id !== id && value.status === 'signed-in' && !value.paused)
-        await this.store.update(draft => { draft.activeAccountId = next?.id ?? null })
-      } else if (!paused && !snapshot.activeAccountId) {
-        await this.store.update(draft => { draft.activeAccountId = id })
-      }
       this.changed()
     })
   }
@@ -113,13 +115,15 @@ export class OpenCodeManager {
       usage[account.id] = this.status.get(account.id)
       return { ...account, login: this.logins.get(account.id)?.view ?? null }
     })
-    const active = this.activeAccount(), visible = this.availability.view(active)
-    return { accounts, activeAccountId: current.activeAccountId, provider: this.config.opencodeProvider,
+    const display = current.accounts.find(account => account.id === current.primaryAccountId && account.status === 'signed-in' && !account.paused)
+      ?? current.accounts.find(account => account.status === 'signed-in' && !account.paused) ?? null
+    const visible = this.availability.view(display)
+    return { accounts, primaryAccountId: current.primaryAccountId, provider: this.config.opencodeProvider,
       models: visible.models, modelsState: visible.state,
       modelsError: visible.error ?? (visible.state === 'ready' ? this.catalog.error : null),
       modelsErrorURL: visible.errorURL,
-      usageURL: active?.status === 'signed-in' && active.orgID
-        ? `${this.server}/${encodeURIComponent(active.orgID)}/activity/overview` : null,
+      usageURL: display?.orgID ? `${this.server}/${encodeURIComponent(display.orgID)}/activity/overview` : null,
+      providers: this.routingAccounts().map(account => ({ provider: this.providerId(account.id), accountId: account.id, label: account.label })),
       usage }
   }
   async create(name: unknown): Promise<void> {
@@ -132,16 +136,6 @@ export class OpenCodeManager {
     id = accountId(id)
     await this.sequence(id, async () => {
       await this.store.edit(id, account => { account.label = label(name); account.autoLabel = false })
-      this.changed()
-    })
-  }
-  async select(id: string): Promise<void> {
-    this.assertOpen()
-    id = accountId(id)
-    await this.sequence(id, async () => {
-      if (this.store.get(id).status !== 'signed-in') throw new PublicError('请先登录该 OpenCode 账号')
-      if (this.store.get(id).paused) throw new PublicError('该账号已暂停使用，请先恢复')
-      await this.store.update(draft => { draft.activeAccountId = id })
       this.changed()
     })
   }
@@ -201,7 +195,7 @@ export class OpenCodeManager {
         account.orgName = identity.orgName; account.error = null
         if (account.autoLabel && account.email) account.label = account.email
       })
-      await this.store.update(draft => { draft.activeAccountId ??= id })
+      await this.store.update(draft => { draft.primaryAccountId ??= id })
       return true
     }).catch(async error => { await this.failLogin(id, error).catch(() => undefined); return false })
     if (!committed) return
@@ -250,7 +244,6 @@ export class OpenCodeManager {
       await this.store.edit(id, account => {
         account.status = 'signed-out'; account.email = null; account.orgID = null; account.orgName = null; account.error = null
       })
-      await this.store.update(draft => { if (draft.activeAccountId === id) draft.activeAccountId = null })
       this.changed()
     })
   }
@@ -269,21 +262,23 @@ export class OpenCodeManager {
       this.changed()
     })
   }
-  /** Console request defaults for the active account's model, including named variants. */
-  consoleModelOverlay(modelId: string): OpenCodeConsoleModel | undefined {
-    const active = this.store.snapshot().activeAccountId
-    return active === null ? undefined : this.consoleModels.get(active)?.[modelId]
+  /** Console request defaults for one account's model, including named variants. */
+  consoleModelOverlay(modelId: string, accountId?: string): OpenCodeConsoleModel | undefined {
+    const id = accountId ?? this.store.snapshot().primaryAccountId
+    return id === null ? undefined : this.consoleModels.get(id)?.[modelId]
   }
   private lifetime(id: string): AbortSignal {
     let controller = this.lifetimes.get(id)
     if (!controller) { controller = new AbortController(); this.lifetimes.set(id, controller) }
     return controller.signal
   }
-  async capture(): Promise<OpenCodeCapture> {
+  async capture(accountId?: string): Promise<OpenCodeCapture> {
     this.assertOpen()
-    const account = this.activeAccount()
-    if (!account) throw new PublicError('请在 OpenCode 账号面板登录并选择一个账号')
+    const current = this.store.snapshot(), id = accountId ?? current.primaryAccountId
+    const account = id === null ? null : current.accounts.find(item => item.id === id) ?? null
+    if (!account) throw new PublicError('请在 OpenCode 账号面板登录账号')
     if (account.status !== 'signed-in') throw new PublicError('当前 OpenCode 账号需要重新登录')
+    if (account.paused) throw new PublicError('该账号已暂停使用，请先恢复')
     const grant = await this.sequence(account.id, () => this.grants.read(account.id))
     return { id: account.id, label: account.label, orgName: account.orgName ?? '', token: grant.token,
       orgID: grant.orgID, signal: this.lifetime(account.id) }
@@ -299,7 +294,6 @@ export class OpenCodeManager {
     await this.store.edit(id, account => {
       account.status = 'signed-out'; account.email = null; account.orgID = null; account.orgName = null; account.error = text
     }).catch(() => undefined)
-    await this.store.update(draft => { if (draft.activeAccountId === id) draft.activeAccountId = null }).catch(() => undefined)
     this.changed()
   }
   async refreshUsage(id: string): Promise<void> {
@@ -372,13 +366,14 @@ export class OpenCodeManager {
     this.catalogTask = work
     return work
   }
-  async models(): Promise<OpenCodeModel[]> {
-    const active = this.activeAccount()
-    if (active?.status === 'signed-in') {
+  async models(accountId?: string): Promise<OpenCodeModel[]> {
+    const current = this.store.snapshot(), id = accountId ?? current.primaryAccountId
+    const account = id === null ? null : current.accounts.find(item => item.id === id) ?? null
+    if (account?.status === 'signed-in') {
       await this.refreshCatalog().catch(() => undefined)
-      await this.availability.refresh(active.id).catch(() => undefined)
+      await this.availability.refresh(account.id).catch(() => undefined)
     }
-    return this.availability.view(this.activeAccount()).models
+    return this.availability.view(account).models
   }
   async close(): Promise<void> {
     this.closed = true

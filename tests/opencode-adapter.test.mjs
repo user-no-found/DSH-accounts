@@ -11,7 +11,9 @@ const entry = id => catalog.find(model => model.id === id)
 const capture = () => ({ id: '11111111-1111-4111-9111-111111111111', label: '测试订阅', orgName: 'Fixture Workspace',
   token: 'secret-token-fixture', orgID: 'wrk_fixture', signal: new AbortController().signal })
 function manager(overrides = {}) {
-  return { activeAccount: () => capture(), models: async () => catalog, capture: async () => capture(),
+  const account = capture()
+  return { accountForProvider: () => account, routingAccounts: () => [account],
+    providerId: () => 'opencode-go-account', models: async () => catalog, capture: async () => account,
     consoleModelOverlay: () => undefined, ...overrides }
 }
 function chatStream() {
@@ -80,7 +82,7 @@ test('the adapter advertises official models only while an account is active', a
   const adapter = new OpenCodeAdapter(config, manager())
   assert.equal((await adapter.listModels('opencode-go-account')).length, 4)
   assert.equal(adapter.providerInfo('opencode-go-account').name, 'OpenCode Go · 测试订阅')
-  const inactive = new OpenCodeAdapter(config, manager({ activeAccount: () => null }))
+  const inactive = new OpenCodeAdapter(config, manager({ accountForProvider: () => null }))
   assert.deepEqual(await inactive.listModels('opencode-go-account'), [])
   assert.equal(inactive.providerInfo('opencode-go-account').name, 'OpenCode Go')
   const info = await adapter.resolveModel('opencode-go-account', 'fixture-chat')

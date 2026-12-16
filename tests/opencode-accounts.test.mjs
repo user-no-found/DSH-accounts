@@ -35,7 +35,8 @@ test('device sign-in stores the official grant privately and exposes only safe q
     && manager.snapshot().modelsState === 'ready')
   const snapshot = manager.snapshot()
   assert.deepEqual(snapshot.models.map(model => model.id), ['fixture-chat', 'fixture-claude'])
-  assert.equal(snapshot.activeAccountId, account.id)
+  assert.equal(snapshot.primaryAccountId, account.id)
+  assert.deepEqual(snapshot.providers, [{ provider: 'opencode-go-account', accountId: account.id, label: '测试订阅' }])
   assert.equal(snapshot.accounts[0].email, 'fixture@example.invalid')
   assert.equal(snapshot.accounts[0].orgName, 'Fixture Workspace')
   assert.equal(snapshot.accounts[0].login, null)
@@ -48,7 +49,8 @@ test('device sign-in stores the official grant privately and exposes only safe q
   assert.equal(secrets.records.get(account.id).access, 'access-token-fixture')
   await manager.logout(account.id)
   assert.equal(manager.snapshot().accounts[0].status, 'signed-out')
-  assert.equal(manager.snapshot().activeAccountId, null)
+  assert.equal(manager.snapshot().primaryAccountId, account.id)
+  assert.deepEqual(manager.snapshot().providers, [])
   assert.equal(secrets.records.size, 0)
   assert.equal(manager.snapshot().usage[account.id].status, 'unavailable')
   assert.equal(manager.snapshot().modelsState, 'signed-out')
@@ -76,18 +78,39 @@ test('pausing an OpenCode account removes it from routing but preserves its last
     await manager.login(account.id)
     await until(() => manager.snapshot().accounts.find(value => value.id === account.id).status === 'signed-in')
   }
-  await manager.select(first.id)
   const last = manager.snapshot().usage[first.id]
   await manager.pause(first.id, true)
   assert.equal(manager.snapshot().accounts.find(value => value.id === first.id).paused, true)
-  assert.equal(manager.snapshot().activeAccountId, second.id)
-  assert.equal((await manager.capture()).id, second.id)
+  assert.deepEqual(manager.snapshot().providers.map(provider => provider.accountId), [second.id])
+  assert.equal(manager.providerId(first.id), 'opencode-go-account')
+  assert.equal(manager.providerId(second.id), `opencode-go-account-${second.id}`)
+  assert.equal(manager.accountForProvider(manager.providerId(second.id)).id, second.id)
+  assert.equal((await manager.capture(second.id)).id, second.id)
   assert.deepEqual(manager.snapshot().usage[first.id], last)
   await manager.pause(second.id, true)
-  assert.equal(manager.snapshot().activeAccountId, null)
+  assert.deepEqual(manager.snapshot().providers, [])
   await assert.rejects(manager.capture())
   await manager.pause(first.id, false)
   assert.equal((await manager.capture()).id, first.id)
+})
+test('each signed-in OpenCode account exposes its own model provider without switching', async t => {
+  const { manager, config } = await managerFixture(t)
+  await manager.create('主账号'); await manager.create('备用账号')
+  const [first, second] = manager.snapshot().accounts
+  for (const account of [first, second]) {
+    await manager.login(account.id)
+    await until(() => manager.snapshot().accounts.find(value => value.id === account.id).status === 'signed-in')
+  }
+  const providers = manager.snapshot().providers
+  assert.deepEqual(providers.map(provider => provider.accountId), [first.id, second.id])
+  assert.equal(providers[0].provider, 'opencode-go-account')
+  assert.equal(providers[1].provider, `opencode-go-account-${second.id}`)
+  const adapter = new OpenCodeAdapter(config, manager)
+  assert.equal(adapter.providerInfo(providers[0].provider).name, 'OpenCode Go · 主账号')
+  assert.equal(adapter.providerInfo(providers[1].provider).name, 'OpenCode Go · 备用账号')
+  assert.equal((await adapter.listModels(providers[0].provider)).length, 2)
+  assert.equal((await adapter.listModels(providers[1].provider)).length, 2)
+  assert.equal(manager.accountForProvider(providers[1].provider).id, second.id)
 })
 
 test('expiring grants rotate through the official refresh grant without losing the account', async t => {
@@ -103,7 +126,7 @@ test('expiring grants rotate through the official refresh grant without losing t
   await manager.create('轮换账号')
   const [account] = manager.snapshot().accounts
   await manager.login(account.id)
-  await until(() => manager.snapshot().accounts[0].status === 'signed-in' && manager.snapshot().activeAccountId === account.id
+  await until(() => manager.snapshot().accounts[0].status === 'signed-in' && manager.snapshot().primaryAccountId === account.id
     && manager.snapshot().usage[account.id].status === 'ready' && manager.snapshot().modelsState === 'ready')
   now += 3_600_000
   const capture = await manager.capture()
@@ -135,11 +158,10 @@ test('login failures and cancellation return the account to a safe signed-out st
   assert.equal(pending.manager.snapshot().accounts[0].status, 'signed-out')
   assert.equal(pending.secrets.records.size, 0)
 })
-test('account commands reject unauthenticated selection, invalid ids and duplicate logins', async t => {
+test('account commands reject invalid ids and duplicate logins', async t => {
   const { manager } = await managerFixture(t, { config: { maxAccounts: 1 } })
   await manager.create('唯一账号')
   const [account] = manager.snapshot().accounts
-  await assert.rejects(manager.select(account.id), /先登录/)
   await assert.rejects(manager.rename('../escape', 'x'))
   await manager.login(account.id)
   await assert.rejects(manager.login(account.id), /登录进行中/)
@@ -226,7 +248,7 @@ test('logging out during the identity exchange cannot write credentials back', a
   await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(manager.snapshot().accounts[0].status, 'signed-out')
   assert.equal(manager.snapshot().accounts[0].email, null)
-  assert.equal(manager.snapshot().activeAccountId, null)
+  assert.deepEqual(manager.snapshot().providers, [])
   assert.equal(secrets.records.size, 0)
 })
 test('cancelling while the device code is requested still ends the pending login', async t => {

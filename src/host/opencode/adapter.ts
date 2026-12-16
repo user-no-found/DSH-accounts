@@ -171,11 +171,12 @@ export function opencodeStreamOptions(model: OpenCodeModel, options: {
 }
 /** Build the immutable provider snapshots used by one account capture. */
 export function opencodeProfile(config: Config, capture: OpenCodeCapture, catalog: OpenCodeModel[],
+  provider: string = config.opencodeProvider,
   fallbackSession: string = `fndsh-opencode-${randomUUID()}`,
   consoleModels?: (modelId: string) => OpenCodeConsoleModel | undefined): ResolvedPiAiProviderProfile {
   const base = opencodeProvider(), providerName = `OpenCode Go · ${capture.label}`
-  const models = catalog.map(model => toPiModel(model, config.opencodeProvider))
-  const piProvider: Provider = { ...base, id: config.opencodeProvider, name: providerName, getModels: () => models,
+  const models = catalog.map(model => toPiModel(model, provider))
+  const piProvider: Provider = { ...base, id: provider, name: providerName, getModels: () => models,
     streamSimple: (model, context, options) => {
       const target = models.find(item => item.id === model.id), source = catalog.find(item => item.id === model.id)
       if (!target || !source) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
@@ -185,7 +186,7 @@ export function opencodeProfile(config: Config, capture: OpenCodeCapture, catalo
     },
     auth: { apiKey: { name: 'OpenCode Go 账号', resolve: async () => ({ auth: { apiKey: capture.token },
       source: 'OpenCode Go' }) } } }
-  return { provider: config.opencodeProvider, displayName: providerName, transport: 'sse',
+  return { provider, displayName: providerName, transport: 'sse',
     streamIdleTimeoutMs: config.streamIdleTimeoutSeconds * 1000,
     maxRequestImageBytes: config.maxRequestImageBytes, maxRequestImages: config.maxRequestImages,
     imageOffloadCountQuantum: config.imageOffloadCountQuantum, requestImagePixelBudget: config.requestImagePixelBudget,
@@ -210,34 +211,40 @@ export class OpenCodeAdapter extends LlmAdapter {
     super()
   }
   override providerInfo(provider: string) {
-    const account = this.accounts.activeAccount()
+    const account = this.accounts.accountForProvider(provider)
     return { id: provider, name: account ? `OpenCode Go · ${account.label}` : 'OpenCode Go' }
   }
   override imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef) {
     return requestImageTarget(this.config, image)
   }
   override async listModels(provider: string) {
-    if (!this.accounts.activeAccount()) return []
-    return (await this.accounts.models()).map(model => ({ provider, id: model.id, name: model.name,
+    const account = this.accounts.accountForProvider(provider)
+    if (!account) return []
+    return (await this.accounts.models(account.id)).map(model => ({ provider, id: model.id, name: model.name,
       inputModalities: model.input }))
   }
-  private async catalog(): Promise<OpenCodeModel[]> {
-    const models = await this.accounts.models()
+  private async catalog(accountId: string): Promise<OpenCodeModel[]> {
+    const models = await this.accounts.models(accountId)
     if (models.length === 0 && this.accounts.snapshot().modelsState === 'failed') {
       throw new LlmError(this.accounts.snapshot().modelsError ?? 'OpenCode 账号模型目录不可用', 'DISCOVERY_FAILED')
     }
     return models
   }
-  private async capture(signal?: AbortSignal): Promise<BoundCapture> {
+  private account(provider: string): { id: string } {
+    const account = this.accounts.accountForProvider(provider)
+    if (!account) throw new LlmError('OpenCode 账号不可用，请在账号面板登录并确认账号未暂停', 'ACCOUNT_SIGN_IN_REQUIRED')
+    return account
+  }
+  private async capture(accountId: string, signal?: AbortSignal): Promise<BoundCapture> {
     let capture
-    try { capture = await this.accounts.capture() }
+    try { capture = await this.accounts.capture(accountId) }
     catch { throw new LlmError('OpenCode 账号不可用，请在账号面板登录或刷新额度', 'ACCOUNT_SIGN_IN_REQUIRED') }
     return { ...capture, signal: signal ? AbortSignal.any([signal, capture.signal]) : capture.signal }
   }
-  private adapter(capture: BoundCapture, catalog: OpenCodeModel[]): PiAiAdapter {
-    const profiles = new Map([[this.config.opencodeProvider,
-      opencodeProfile(this.config, capture, catalog, this.fallbackSession,
-        modelId => this.accounts.consoleModelOverlay(modelId))]])
+  private adapter(provider: string, accountId: string, capture: BoundCapture, catalog: OpenCodeModel[]): PiAiAdapter {
+    const profiles = new Map([[provider,
+      opencodeProfile(this.config, capture, catalog, provider, this.fallbackSession,
+        modelId => this.accounts.consoleModelOverlay(modelId, accountId))]])
     return new PiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => capture.token,
       auth: { credentials: { read: async () => undefined, list: async () => [],
         modify: async () => { throw new Error('OpenCode 登录由插件的账号面板管理') },
@@ -246,22 +253,24 @@ export class OpenCodeAdapter extends LlmAdapter {
       resolveAttachments: () => this.ctx?.get('attachments') })
   }
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
-    const capture = await this.capture(signal), catalog = await this.catalog()
+    const account = this.account(provider)
+    const capture = await this.capture(account.id, signal), catalog = await this.catalog(account.id)
     const item = catalog.find(value => value.id === model)
     if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
-    const info = await this.adapter(capture, catalog).resolveModel(provider, model, signal)
+    const info = await this.adapter(provider, account.id, capture, catalog).resolveModel(provider, model, signal)
     return describeModel(info, item)
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
-    const capture = await this.capture(signal), catalog = await this.catalog()
+    const account = this.account(provider)
+    const capture = await this.capture(account.id, signal), catalog = await this.catalog(account.id)
     const item = catalog.find(value => value.id === model)
     if (!item) throw new LlmError('OpenCode 模型不属于当前账号目录', 'UNKNOWN_MODEL')
-    const bound = await this.adapter(capture, catalog).prepareCall(provider, model, signal)
+    const bound = await this.adapter(provider, account.id, capture, catalog).prepareCall(provider, model, signal)
     return { model: describeModel(bound.model, item), stream: options => {
       if (options.provider !== provider || options.model !== model) {
         throw new LlmError('OpenCode 请求与已准备模型不一致', 'INVALID_REQUEST')
       }
-      return this.adapter(capture, catalog).stream({ ...options,
+      return this.adapter(provider, account.id, capture, catalog).stream({ ...options,
         signal: options.signal ? AbortSignal.any([options.signal, capture.signal]) : capture.signal })
     } }
   }

@@ -19,10 +19,11 @@ export const name = 'fndsh-accounts'
 export const inject = ['connection', 'llm']
 export async function apply(ctx: Context, input: unknown): Promise<void> {
   const config = resolveConfig(input)
+  let syncProviders = (): void => {}
   const manager = new AccountManager(config, () => ctx.emit('llm/adapters-updated'))
   const deepseek = new DeepSeekManager(config, () => deepseekSources(ctx))
   const opencode = new OpenCodeManager(config, { secrets: new DshOpenCodeSecrets(ctx),
-    changed: () => ctx.emit('llm/adapters-updated') })
+    changed: () => syncProviders() })
   await manager.open()
   ctx.effect(() => () => manager.close())
   await deepseek.open()
@@ -30,7 +31,20 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   await opencode.open()
   ctx.effect(() => () => opencode.close())
   ctx.llm.registerAdapter([config.provider], new CodexAdapter(config, manager, ctx))
-  ctx.llm.registerAdapter([config.opencodeProvider], new OpenCodeAdapter(config, opencode, ctx))
+  const registration = ctx.llm.registerAdapter([config.opencodeProvider], new OpenCodeAdapter(config, opencode, ctx))
+  let registered = [config.opencodeProvider]
+  let disposed = false
+  ctx.effect(() => () => { disposed = true })
+  syncProviders = () => {
+    if (disposed) return
+    const providers = opencode.routingAccounts().map(account => opencode.providerId(account.id))
+    if (providers.length !== registered.length || providers.some((provider, index) => provider !== registered[index])) {
+      try { registration.replace(providers) } catch { return }
+      registered = providers
+    }
+    for (const provider of providers) ctx.emit('llm/models-updated', provider)
+  }
+  syncProviders()
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-accounts/dsh-source', methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: request => dshSourceApi(request) }))
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/fndsh-accounts/accounts', methods: ['GET', 'POST'], requestBody: 'buffered',

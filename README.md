@@ -45,9 +45,9 @@
 
 可用模型来自登录账号的 OpenCode Console 配置（`GET {console}/api/v2/config`，带账号凭据，有 workspace 时再带 `x-org-id`），并与官方目录 `GET https://opencode.ai/inference/go/v1/models` 交叉得到协议、上下文、思考档位与价格；Console 返回 404 表示没有 Console 配置，此时继续使用完整官方目录而不是判为无模型。未登录或账号没有 Go 权限时不显示模型。Console 的 `provider.use` 策略与模型 `disabled` 标记会被遵循；Console 要求重新 SSO 时，面板显示官方入口 `{console}/auth/sso/<connectionId>/start?redirectTo=...`，不把账号登出。
 
-推理按模型自身协议访问官方网关 `https://opencode.ai/inference/go`：请求携带官方要求的 `x-opencode-session` 与 `x-opencode-session-id`（取自 DSH 会话标识；没有会话标识时使用插件内稳定的会话级 ID，不复用账号 ID）、`x-opencode-client`，User-Agent 由 Harness 归属头提供。目录声明的协议兼容（如 DeepSeek 的 `reasoning_content`、`max_tokens` 字段）、思考开关与 token 预算会映射到 pi-ai 对应能力；预算模型按目录的 `budget` 上限折算为 pi 的 high 档预算。价格展示包含目录的上下文档位价与峰谷/促销倍率（例如“×2（周一至周五 01:00–04:00 UTC）”），不只看基础输入/输出价。
+推理按模型自身协议访问官方网关 `https://opencode.ai/inference/go`：请求携带官方要求的 `x-opencode-session` 与 `x-opencode-session-id`（取自 DSH 会话标识；没有会话标识时使用插件内稳定的会话级 ID，不复用账号 ID）、`x-opencode-client`，User-Agent 由 Harness 归属头提供。目录声明的协议兼容（如 DeepSeek 的 `reasoning_content`、`max_tokens` 字段）、思考开关与 token 预算会映射到 pi-ai 对应能力；预算模型按目录的 `budget` 上限折算为 pi 的 high 档预算。价格展示包含目录的上下文档位价与峰谷/促销倍率（例如“×2（周一至周五 01:00–04:00 UTC）”），不只看基础输入/输出价；单价保留最多四位小数，避免把 `$0.003` 之类的缓存读价格显示成 `$0.00`。
 
-Console 配置里 `providers.*.models.*` 的 `settings`/`headers`/`body` 以及 `variants` 会作为请求默认值自动应用（不新增界面）：与当前思考档位同名的 variant 优先叠加，Console 值只填充 DSH 请求未显式给出的字段，用户/原生选择显式设置的强度、温度、请求头与请求体字段始终优先。登录后模型以 `OpenCode Go · <账号名称>` 出现在 DSH 原生模型选择器；`opencodeProvider` 默认 `opencode-go-account`，与本插件的 Codex 路由以及 profile 中已有的 `llm-pi-ai` provider 相互独立。
+Console 配置里 `providers.*.models.*` 的 `settings`/`headers`/`body` 以及 `variants` 会作为请求默认值自动应用（不新增界面）：与当前思考档位同名的 variant 优先叠加，Console 值只填充 DSH 请求未显式给出的字段，用户/原生选择显式设置的强度、温度、请求头与请求体字段始终优先。每个已登录且未暂停的账号都会独立出现在 DSH 原生模型选择器中，显示为 `OpenCode Go · <账号名称>`，无需切换「当前账号」即可分别使用；暂停或退出登录只移除该账号的提供方路由。已有的主提供方账号（旧版 `activeAccountId`，缺失时取最早添加的账号）保留 `opencodeProvider`（默认 `opencode-go-account`）路由以兼容已有会话与默认模型配置，其余账号使用 `opencode-go-account-<账号 ID>`；`opencodeProvider` 与本插件的 Codex 路由以及 profile 中已有的 `llm-pi-ai` provider 相互独立。
 
 额度面板显示 OpenCode Go 的 5 小时/每周/每月三个官方窗口（已用百分比、剩余、限流状态与重置时间），以及 Console 的月度预算：已花/上限、重置时间、覆盖范围（全部服务或指定模型）、计量方式（模型合集或单模型）、成员/共享范围、是否手动挑选模型、起步输入价与按模型花费，并列出覆盖的厂商。登录 workspace 后，面板提供 Console 用量页链接（`{console}/{workspace}/activity/overview`）；没有 workspace 时不显示。一次额度刷新中的 Go 额度与 Console 预算共用 15 秒总时限（与官方客户端一致）。查询失败保留上次成功结果；官方把未订阅 Go 或没有预算的 workspace 视为无对应数据：Go 返回 403 时状态为可用但无额度（照常显示预算），不属于查询失败；没有 workspace 的账号跳过两类查询并显示不可用。手动刷新失败会直接提示错误，不再静默留在后台；退出登录或删除账号会清理该账号的额度缓存与在途查询，迟到的官方响应不会写回已退出的账号。
 
@@ -132,7 +132,7 @@ corepack pnpm pack --pack-destination output
     opencodeIncludeFreeModels: false
 ```
 
-配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，仅用于 Codex 官方 JSON-RPC；登录超时 60–3600 秒，仅用于 Codex 登录会话，OpenCode 以官方设备码自带的有效期为准；OpenCode 的 HTTP 请求使用固定 20 秒超时。账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。`opencodeProvider` 是本插件为 OpenCode Go 注册的第二个原生路由，`opencodeServer` 与 `opencodeClientId` 定义 Console 地址和设备码客户端标识；`opencodeRefreshSeconds`、`opencodeModelCacheSeconds`（默认 60 秒，与官方每分钟刷新一致）与 `opencodeIncludeFreeModels` 控制额度刷新、模型目录缓存和免费模型。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。未知配置键会被拒绝，避免拼写错误静默回退默认值。
+配置在重新启用插件或重启 profile 后生效。`provider` 是本插件占用的原生路由，应与其他插件保持唯一。RPC 超时范围 1–300 秒，仅用于 Codex 官方 JSON-RPC；登录超时 60–3600 秒，仅用于 Codex 登录会话，OpenCode 以官方设备码自带的有效期为准；OpenCode 的 HTTP 请求使用固定 20 秒超时。账号上限 1–100，目录缓存 0–86400 秒，流式空闲超时 5–3600 秒。`opencodeProvider` 是 OpenCode Go 主提供方账号（旧版 `activeAccountId`，缺失时取最早添加的账号）的主路由，其余账号使用 `opencodeProvider-<账号 ID>`；`opencodeServer` 与 `opencodeClientId` 定义 Console 地址和设备码客户端标识；`opencodeRefreshSeconds`、`opencodeModelCacheSeconds`（默认 60 秒，与官方每分钟刷新一致）与 `opencodeIncludeFreeModels` 控制额度刷新、模型目录缓存和免费模型。未被 SDK 描述的模型使用可编辑的上下文与输出容量，容量值不构成账号权限保证。未知配置键会被拒绝，避免拼写错误静默回退默认值。
 
 Codex 额度自动刷新周期 `accountRefreshSeconds` 默认 300 秒，DeepSeek 查询周期 `deepseekRefreshSeconds` 默认 3600 秒，超时 `deepseekTimeoutSeconds` 默认 20 秒。成功余额快照保留 `balanceHistoryDays`（默认 90 天）；今日收支日期和所有额度/重置/更新时间统一使用东八区（`Asia/Shanghai`），`balanceTimezone` 不再作为独立配置；`deepseekTopUpUnit` 为识别充值的整数单位。配置修改在重新启用插件后生效。
 
